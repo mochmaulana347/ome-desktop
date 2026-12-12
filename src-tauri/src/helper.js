@@ -344,8 +344,11 @@
       if (v === ownVideo()) return;
       if (state.boost === 100) {
         if (v.__omeBoosted) {
-          v.muted = false;
+          // lepas graph boost supaya suara tidak dobel saat kembali 100%
+          try { if (v.__omeBoostGain) v.__omeBoostGain.disconnect(); } catch (e) {}
           v.__omeBoosted = false;
+          v.__omeBoostGain = null;
+          v.muted = state.volume === 0;
         }
         return;
       }
@@ -1167,7 +1170,7 @@
         var flag = FLAG_MAP[key];
         if (flag && OME && OME.setFlag) OME.setFlag(flag, input.checked);
         if (key === 'vcam_always' && OME) OME.state.vcamAlways = input.checked;
-        var needsRestart = (key === 'webrtc_leak_block' || key === 'hide_tauri');
+        var needsRestart = (key === 'webrtc_leak_block' || key === 'hide_tauri' || key === 'keep_alive');
         toast((input.checked ? 'ON · ' : 'OFF · ') + key.replace(/_/g, ' ') +
           (needsRestart ? ' (aktif setelah restart)' : ''));
       };
