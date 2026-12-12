@@ -1,0 +1,51 @@
+# Ome Helper
+
+Wrapper desktop ringan (Tauri v2 + Rust) untuk [ome.tv](https://ome.tv), dengan toolbar helper sendiri bertema gelap ungu/teal. Ini **bukan aplikasi resmi OmeTV** dan tidak berafiliasi dengan mereka.
+
+## Fitur helper
+
+- Toolbar atas yang bisa disembunyikan (tombol ✕, tampil lagi dengan **F9**)
+- Tombol **Next** besar + shortcut **Spasi / Panah kanan**, **Stop** dengan **Esc**
+- Slider volume lawan bicara
+- 📷 Foto frame kamera **sendiri** saja (tersimpan ke `Pictures/OmeHelper`) — tidak merekam lawan bicara
+- 🌙 Mode gelap paksa, 📌 always-on-top
+- 🎥 Info jumlah kamera/mikrofon yang terdeteksi
+- Timer sesi + penghitung berapa kali Next
+- Overlay peringatan "wajah tidak terdeteksi" disembunyikan **secara visual saja** dari tampilan
+
+## Penting soal overlay peringatan
+
+Yang disembunyikan hanya tampilannya di layar kamu. Deteksi dan moderasi OmeTV di sisi mereka **tetap berjalan penuh** — aplikasi ini tidak mengakali deteksi, ban, atau sistem keamanan apa pun. Kalau wajah memang tidak terlihat kamera, akunmu tetap bisa kena peringatan atau ban dari OmeTV seperti biasa. Pakai dengan sopan dan ikuti aturan mereka: wajah terlihat jelas, berpakaian pantas, jangan rekam/sebar lawan bicara tanpa izin.
+
+## Install (Windows)
+
+1. Unduh installer `.exe` (NSIS) atau `.msi` dari artifact build.
+2. SmartScreen mungkin protes karena aplikasi tidak ditandatangani: klik **More info → Run anyway**.
+3. Buka **Ome Helper**, login seperti biasa di dalam aplikasi (cookie terpisah di profil WebView, tidak nyampur browser utama).
+
+## Kamera & mikrofon
+
+Aplikasi memakai WebView2 (mesin Edge bawaan Windows). Izin kamera/mikrofon diatur Windows:
+
+- **Settings → Privacy & security → Camera** → nyalakan *Camera access* dan *Let desktop apps access your camera*
+- **Settings → Privacy & security → Microphone** → sama untuk mikrofon
+
+Kalau kamera tetap hitam: tutup aplikasi lain yang memakai kamera (Zoom/OBS/browser), lalu restart Ome Helper.
+
+## Shortcut
+
+| Tombol | Fungsi |
+| --- | --- |
+| Spasi / → | Next (atau Start kalau belum mulai) |
+| Esc | Stop |
+| F9 | Sembunyikan/tampilkan toolbar |
+
+## Build sendiri
+
+```powershell
+# butuh Rust + WebView2 runtime
+cargo install tauri-cli --version "^2"
+cargo tauri build
+```
+
+Build resmi dibuat otomatis lewat GitHub Actions (`.github/workflows/build-windows.yml`) setiap push ke `main`.

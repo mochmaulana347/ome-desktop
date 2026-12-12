@@ -1,0 +1,31 @@
+name: Build Ome Helper (Windows)
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: stable-x86_64-pc-windows-msvc
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - name: Build Tauri
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Kumpulkan installer
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Get-ChildItem -Recurse src-tauri/target/release/bundle -Include *.msi,*.exe |
+            ForEach-Object { Copy-Item $_.FullName dist/ }
+          Get-ChildItem dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OmeHelper-windows
+          path: dist/*
