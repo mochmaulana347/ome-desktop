@@ -62,3 +62,6 @@ Build resmi dibuat otomatis lewat GitHub Actions (`.github/workflows/build-windo
 - 🌍 Filter negara/bahasa sekali klik (membuka menu filter halaman), 📝 catatan lawan bicara + 🗂️ riwayat lokal, 🚨 tombol panik (stop+minimize), 🎙️/📹 shortcut mute/kamera (M/C), ⏰ pengingat menit obrolan, 🔎 zoom kamera sendiri, peredam bising mikrofon (noiseSuppression+echoCancellation).
 - 📜 Transkrip: hanya jalan bila Web Speech API ada di WebView2; bila tidak ada, tombolnya bilang belum tersedia (tidak pura-pura jalan). Transkrip dari mikrofon sendiri, bukan merekam lawan.
 - ♻️ Reset Sesi + 🧹 Cache (dari v1.1.0, UA desktop anti-landing-mobile tetap).
+
+## v1.3.0 — paket final terkunci
+Fitur final: UA desktop (anti landing mobile), 🐌 mode hemat, 📶 statistik koneksi, 📝 tandai/catatan lawan bicara lokal, 🌫️ blur latar + 🎭 latar panggung virtual sederhana (Kampung/Warung/Pos Ronda digambar prosedural; tanpa segmentasi ML, orang di elips tengah tetap tajam), ♻️ reset sesi + 🧹 cache, 🛡️ sensor otomatis video lawan (blur sampai user klik video untuk menampilkan, reset tiap Next), plus pendukung: terang wajah, zoom, filter negara, panik, shortcut mute/kamera, pengingat, peredam bising, transkrip bila Web Speech API ada. Helper pajangan penduplikasi tombol bawaan (gelap/always-on-top/info perangkat/foto) dibuang dari toolbar.

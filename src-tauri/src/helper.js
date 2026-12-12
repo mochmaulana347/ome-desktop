@@ -11,7 +11,7 @@
     dark: true,
     barVisible: true,
     alwaysOnTop: false,
-    volume: 1, blur: false, bright: 100, chatStartedAt: null, remindMin: 0, reminded: false, hemat: false, zoom: 1, panX: 0, panY: 0, stats: null, transcript: false
+    volume: 1, blur: false, bright: 100, chatStartedAt: null, remindMin: 0, reminded: false, hemat: false, zoom: 1, panX: 0, panY: 0, stats: null, transcript: false, sensor: true, revealed: false, bgMode: 'blur'
   };
 
 
@@ -34,8 +34,13 @@
       var W = c.width, H = c.height;
       ctx.filter = 'brightness(' + state.bright + '%) contrast(105%)';
       if (state.blur) {
-        ctx.filter += ' blur(14px)';
-        ctx.drawImage(v, -20, -20, W + 40, H + 40);
+        if (state.bgMode !== 'blur') {
+          ctx.filter = 'none';
+          drawStage(ctx, W, H, state.bgMode);
+        } else {
+          ctx.filter += ' blur(14px)';
+          ctx.drawImage(v, -20, -20, W + 40, H + 40);
+        }
         ctx.filter = 'brightness(' + state.bright + '%) contrast(105%)';
         ctx.save();
         ctx.beginPath();
@@ -238,6 +243,66 @@
     toast('Transkrip lokal jalan (mikrofon sendiri)');
   }
 
+
+  // --- Sensor otomatis video lawan: blur sampai user klik tampilkan ---
+  function applySensor() {
+    videos().forEach(function (v) {
+      if (v === ownVideo()) return;
+      if (state.sensor && !state.revealed) {
+        v.style.filter = 'blur(28px) brightness(0.85)';
+        v.setAttribute('data-ome-sensor', '1');
+        if (!v._ohSensorClick) {
+          v._ohSensorClick = true;
+          v.addEventListener('click', function () {
+            if (state.sensor && !state.revealed) {
+              state.revealed = true; applySensor();
+              toast('Video lawan ditampilkan');
+            }
+          });
+        }
+      } else {
+        v.style.filter = '';
+        v.removeAttribute('data-ome-sensor');
+      }
+    });
+  }
+  // Latar panggung virtual sederhana digambar prosedural (kampung/warung/
+  // pos ronda) sebagai pengganti blur bila dipilih. Tanpa segmentasi ML,
+  // orang tetap di elips tengah tajam, latar diganti gambar panggung.
+  function drawStage(ctx, W, H, mode) {
+    var sky = mode === 'ronda' ? '#1b2340' : '#aee2ff';
+    ctx.fillStyle = sky; ctx.fillRect(0,0,W,H);
+    ctx.fillStyle = mode === 'ronda' ? '#2c3a2e' : '#7ec850';
+    ctx.fillRect(0, H*0.72, W, H*0.28);
+    function house(x,y,w,hh,wall,roof){
+      ctx.fillStyle = wall; ctx.fillRect(x,y,w,hh);
+      ctx.fillStyle = roof; ctx.beginPath();
+      ctx.moveTo(x-w*0.08,y); ctx.lineTo(x+w/2,y-hh*0.45); ctx.lineTo(x+w*1.08,y); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#5b3a1e'; ctx.fillRect(x+w*0.4,y+hh*0.45,w*0.2,hh*0.55);
+      ctx.fillStyle = '#ffe9a8'; ctx.fillRect(x+w*0.12,y+hh*0.25,w*0.18,hh*0.22);
+      ctx.fillRect(x+w*0.7,y+hh*0.25,w*0.18,hh*0.22);
+    }
+    if (mode === 'warung') {
+      house(W*0.05,H*0.38,W*0.34,H*0.34,'#f6d8a8','#b3543f');
+      house(W*0.62,H*0.38,W*0.34,H*0.34,'#cfe8d8','#3f7d5a');
+      ctx.fillStyle = '#7c2d12'; ctx.fillRect(W*0.30,H*0.30,W*0.40,H*0.09);
+      ctx.fillStyle = '#fff7ed'; ctx.font = 'bold ' + Math.round(H*0.055) + 'px sans-serif';
+      ctx.textAlign = 'center'; ctx.fillText('WARUNG KOPI', W/2, H*0.365);
+    } else if (mode === 'ronda') {
+      ctx.fillStyle = '#f5e6b8'; ctx.beginPath(); ctx.arc(W*0.85,H*0.16,H*0.06,0,7); ctx.fill();
+      house(W*0.08,H*0.42,W*0.30,H*0.30,'#8a6b4a','#5b3a1e');
+      house(W*0.64,H*0.42,W*0.30,H*0.30,'#7a5c40','#4a2f18');
+      ctx.fillStyle = '#ffd166'; ctx.beginPath(); ctx.arc(W/2,H*0.34,H*0.035,0,7); ctx.fill();
+      ctx.fillStyle = '#fff7ed'; ctx.font = 'bold ' + Math.round(H*0.05) + 'px sans-serif';
+      ctx.textAlign = 'center'; ctx.fillText('POS RONDA', W/2, H*0.30);
+    } else {
+      house(W*0.04,H*0.40,W*0.30,H*0.32,'#fde68a','#b91c1c');
+      house(W*0.66,H*0.40,W*0.30,H*0.32,'#bfdbfe','#1d4ed8');
+      ctx.fillStyle = '#fef3c7'; ctx.font = 'bold ' + Math.round(H*0.05) + 'px sans-serif';
+      ctx.textAlign = 'center'; ctx.fillText('KAMPUNG', W/2, H*0.24);
+    }
+  }
+
   var WARNING_PATTERNS = [
     /face (is )?not (detected|visible|found)/i,
     /no face (detected|found)/i,
@@ -300,7 +365,7 @@
     var btn = findButton(['next', 'berikutnya', 'selanjutnya', 'start', 'mulai', 'start chatting', 'mulai ngobrol']);
     if (btn) {
       btn.click();
-      state.nextCount++; state.chatStartedAt = Date.now(); state.reminded = false;
+      state.nextCount++; state.chatStartedAt = Date.now(); state.reminded = false; state.revealed = false; applySensor();
       updateStats();
       toast('Next #' + state.nextCount);
     } else {
@@ -407,10 +472,8 @@
       '<button id="oh-next" title="Spasi / Panah kanan">⏭ Next</button>' +
       '<button id="oh-stop" title="Esc">⏹ Stop</button>' +
       '<label title="Volume lawan bicara">🔊 <input id="oh-vol" type="range" min="0" max="100" value="100" style="width:80px;vertical-align:middle"></label>' +
-      '<button id="oh-shot" title="Foto frame kamera sendiri saja">📷 Saya</button>' +
-      '<button id="oh-dark" title="Mode gelap paksa">🌙</button>' +
-      '<button id="oh-top" title="Selalu di atas">📌</button>' +
-      '<button id="oh-devices" title="Info kamera/mikrofon">🎥</button>' +
+      '<button id="oh-sensor" title="Sensor video lawan: blur sampai diklik">🛡️ Sensor</button>' +
+      '<label title="Latar kamera sendiri">🎭 <select id="oh-bg"><option value="blur">Blur</option><option value="kampung">Kampung</option><option value="warung">Warung</option><option value="ronda">Pos Ronda</option></select></label>' +
       '<button id="oh-blur" title="Blur latar kamera sendiri">🌫️ Blur</button>' +
       '<label title="Terang wajah">💡 <input id="oh-bright" type="range" min="60" max="160" value="100" style="width:70px;vertical-align:middle"></label>' +
       '<button id="oh-filter" title="Filter negara/bahasa">🌍 Filter</button>' +
@@ -446,28 +509,16 @@
 
     document.getElementById('oh-next').onclick = clickNext;
     document.getElementById('oh-stop').onclick = clickStop;
-    document.getElementById('oh-shot').onclick = screenshotOwn;
-    document.getElementById('oh-top').onclick = toggleAlwaysOnTop;
-    document.getElementById('oh-dark').onclick = function () {
-      state.dark = !state.dark; applyDark(); markToggle('oh-dark', state.dark);
-    };
+    
+    
+    
     document.getElementById('oh-hide').onclick = function () {
       bar.style.display = 'none'; state.barVisible = false; toast('Toolbar disembunyikan — F9 buat tampil lagi');
     };
     document.getElementById('oh-vol').oninput = function (e) {
       state.volume = e.target.value / 100; applyVolume();
     };
-    document.getElementById('oh-devices').onclick = function () {
-      if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) {
-        toast('API perangkat tidak tersedia di webview ini'); return;
-      }
-      navigator.mediaDevices.enumerateDevices().then(function (ds) {
-        var cams = ds.filter(function (d) { return d.kind === 'videoinput'; });
-        var mics = ds.filter(function (d) { return d.kind === 'audioinput'; });
-        toast('Kamera: ' + cams.length + ' · Mikrofon: ' + mics.length +
-          (cams[0] && cams[0].label ? ' · ' + cams[0].label : ' · (label muncul setelah izin kamera)'));
-      }).catch(function (e) { toast('Gagal baca perangkat: ' + e.message); });
-    };
+    
     document.getElementById('oh-cache').onclick = function () {
       var done = function () { toast('Cache dibersihkan, memuat ulang…'); setTimeout(function(){ location.reload(); }, 600); };
       if (window.caches && caches.keys) {
@@ -507,13 +558,22 @@
       state.remindMin = +e.target.value || 0; state.reminded = false;
       toast(state.remindMin ? ('Pengingat di menit ke-' + state.remindMin) : 'Pengingat mati');
     };
+    document.getElementById('oh-sensor').onclick = function () {
+      state.sensor = !state.sensor; state.revealed = false;
+      markToggle('oh-sensor', state.sensor); applySensor();
+      toast('Sensor video lawan: ' + (state.sensor ? 'ON — klik video buat tampilkan' : 'OFF'));
+    };
+    document.getElementById('oh-bg').onchange = function (e) {
+      state.bgMode = e.target.value; state.blur = true; markToggle('oh-blur', true);
+      toast('Latar: ' + e.target.options[e.target.selectedIndex].text);
+    };
     document.getElementById('oh-hemat').onclick = function () {
       state.hemat = !state.hemat; markToggle('oh-hemat', state.hemat); applyHemat();
       toast('Mode hemat: ' + (state.hemat ? 'ON — bitrate/resolusi dibatasi' : 'OFF'));
     };
     document.getElementById('oh-zoom').oninput = function (e) { state.zoom = e.target.value / 100; };
     document.getElementById('oh-transcript').onclick = toggleTranscript;
-    markToggle('oh-dark', true);
+    markToggle('oh-sensor', true);
     updateStats();
   }
 
@@ -541,7 +601,7 @@
     });
     obs.observe(document.documentElement, { childList: true, subtree: true });
     setInterval(function () {
-      updateStats(); applyVolume(); pollStats();
+      updateStats(); applyVolume(); pollStats(); applySensor();
       if (state.remindMin && state.chatStartedAt && !state.reminded &&
           Date.now() - state.chatStartedAt >= state.remindMin * 60000) {
         state.reminded = true; beep();
