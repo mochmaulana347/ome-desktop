@@ -54,3 +54,11 @@ Build resmi dibuat otomatis lewat GitHub Actions (`.github/workflows/build-windo
 - Penyebab versi 1.0.0 membuka landing page "install aplikasi": ome.tv mendeteksi perangkat dari user-agent. UA mobile diarahkan 301 ke m.ome.tv (landing install), UA desktop Chrome Windows mendapat aplikasi video chat (200). WebView2 mentah terdeteksi bukan desktop biasa.
 - Perbaikan: user-agent desktop Chrome 131 Windows diset eksplisit di webview, URL awal https://ome.tv/.
 - Tombol baru: 🧹 Cache (bersihkan cache saja, tetap login) dan ♻️ Reset Sesi (hapus cookie/cache/data situs aplikasi lalu muat ulang dari bersih, seperti Clear browsing data di Chrome).
+
+## v1.2.0 — helper yang tidak disediakan OmeTV
+- 🌫️ Blur latar kamera sendiri + 💡 terang wajah (pipeline canvas di stream keluar; area tengah/orang tetap tajam — ini blur vignette elips, BUKAN segmentasi ML orang-vs-latar, jujur apa adanya).
+- 🐌 Mode hemat: batasi bitrate/resolusi stream masuk+keluar dari sisi klien (RTCRtpReceiver/Sender setParameters) saat internet lemot.
+- 📶 Statistik koneksi WebRTC getStats: ping, bitrate masuk, packet loss, resolusi lawan, tampil di toolbar.
+- 🌍 Filter negara/bahasa sekali klik (membuka menu filter halaman), 📝 catatan lawan bicara + 🗂️ riwayat lokal, 🚨 tombol panik (stop+minimize), 🎙️/📹 shortcut mute/kamera (M/C), ⏰ pengingat menit obrolan, 🔎 zoom kamera sendiri, peredam bising mikrofon (noiseSuppression+echoCancellation).
+- 📜 Transkrip: hanya jalan bila Web Speech API ada di WebView2; bila tidak ada, tombolnya bilang belum tersedia (tidak pura-pura jalan). Transkrip dari mikrofon sendiri, bukan merekam lawan.
+- ♻️ Reset Sesi + 🧹 Cache (dari v1.1.0, UA desktop anti-landing-mobile tetap).

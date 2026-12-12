@@ -11,8 +11,232 @@
     dark: true,
     barVisible: true,
     alwaysOnTop: false,
-    volume: 1
+    volume: 1, blur: false, bright: 100, chatStartedAt: null, remindMin: 0, reminded: false, hemat: false, zoom: 1, panX: 0, panY: 0, stats: null, transcript: false
   };
+
+
+  // --- Blur latar + terang wajah: proses stream kamera sendiri sebelum
+  // diserahkan ke OmeTV. Segmentasi orang sungguhan butuh model ML besar;
+  // pipeline ini memakai blur latar dengan area tengah (orang) tetap tajam
+  // (vignette elips) + filter brightness/contrast. Jalan offline, ringan.
+  var camState = { stream: null, raf: 0 };
+  function processStream(stream) {
+    var track = stream.getVideoTracks()[0];
+    if (!track || !document.createElement('canvas').captureStream) return stream;
+    var v = document.createElement('video');
+    v.srcObject = new MediaStream([track]); v.muted = true; v.play().catch(function(){});
+    var c = document.createElement('canvas'); c.width = 640; c.height = 480;
+    var ctx = c.getContext('2d');
+    function draw() {
+      camState.raf = requestAnimationFrame(draw);
+      if (v.readyState < 2) return;
+      if (c.width !== v.videoWidth && v.videoWidth) { c.width = v.videoWidth; c.height = v.videoHeight; }
+      var W = c.width, H = c.height;
+      ctx.filter = 'brightness(' + state.bright + '%) contrast(105%)';
+      if (state.blur) {
+        ctx.filter += ' blur(14px)';
+        ctx.drawImage(v, -20, -20, W + 40, H + 40);
+        ctx.filter = 'brightness(' + state.bright + '%) contrast(105%)';
+        ctx.save();
+        ctx.beginPath();
+        ctx.ellipse(W/2, H*0.52, W*0.30, H*0.48, 0, 0, Math.PI*2);
+        ctx.clip();
+        ctx.drawImage(v, 0, 0, W, H);
+        ctx.restore();
+      } else {
+        var zw = W / state.zoom, zh = H / state.zoom;
+        var zx = Math.max(0, Math.min(W - zw, (W - zw) / 2 + state.panX));
+        var zy = Math.max(0, Math.min(H - zh, (H - zh) / 2 + state.panY));
+        ctx.drawImage(v, zx, zy, zw, zh, 0, 0, W, H);
+      }
+      ctx.filter = 'none';
+    }
+    draw();
+    var out = c.captureStream(30);
+    stream.getAudioTracks().forEach(function(t){ out.addTrack(t); });
+    camState.stream = out;
+    return out;
+  }
+  if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+    var origGUM = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+    navigator.mediaDevices.getUserMedia = function (constraints) {
+      // Peredam bising + echo cancellation mikrofon.
+      try {
+        constraints = constraints || {};
+        if (constraints.audio) {
+          constraints.audio = (typeof constraints.audio === 'object') ? constraints.audio : {};
+          constraints.audio.noiseSuppression = true;
+          constraints.audio.echoCancellation = true;
+          constraints.audio.autoGainControl = true;
+        }
+      } catch (e) {}
+      return origGUM(constraints).then(function (stream) {
+        try { return processStream(stream); } catch (e) { return stream; }
+      });
+    };
+  }
+
+  // --- Catatan + riwayat lokal ---
+  function loadNotes() {
+    try { return JSON.parse(localStorage.getItem('omeHelperNotes') || '[]'); } catch(e){ return []; }
+  }
+  function saveNote(text) {
+    var notes = loadNotes();
+    notes.unshift({ waktu: new Date().toISOString(), catatan: text,
+      durasiDetik: state.chatStartedAt ? Math.round((Date.now()-state.chatStartedAt)/1000) : 0,
+      negara: readCountry() });
+    localStorage.setItem('omeHelperNotes', JSON.stringify(notes.slice(0,100)));
+    return notes.length;
+  }
+  function readCountry() {
+    var els = document.querySelectorAll('[class*="country"],[class*="location"],[data-country]');
+    for (var i=0;i<els.length;i++){ var t=(els[i].innerText||'').trim(); if(t && t.length<40) return t; }
+    return '';
+  }
+  function showNotes() {
+    var notes = loadNotes();
+    if (!notes.length) { toast('Belum ada catatan. Tekan 📝 saat ngobrol.'); return; }
+    var lines = notes.slice(0,8).map(function(n){
+      return n.waktu.slice(0,16).replace('T',' ') + ' · ' + Math.floor(n.durasiDetik/60) + 'm' +
+        (n.negara ? ' · ' + n.negara : '') + ' · ' + n.catatan;
+    });
+    alert('Riwayat & catatan lokal:\n\n' + lines.join('\n'));
+  }
+
+  function panic() {
+    clickStop();
+    var inv = window.__TAURI__ && window.__TAURI__.core && window.__TAURI__.core.invoke;
+    if (inv) inv('minimize_window').catch(function(){});
+    toast('Panik: stop + minimize');
+  }
+  function toggleMicCam(kind) {
+    var labels = kind === 'mic'
+      ? ['mute','unmute','microphone','mikrofon','mic']
+      : ['camera off','camera on','turn off camera','turn on camera','kamera','video off','video on'];
+    var btn = findButton(labels);
+    if (btn) { btn.click(); toast((kind==='mic'?'Mikrofon':'Kamera') + ' di-toggle'); }
+    else toast('Tombol ' + kind + ' bawaan tidak ketemu di halaman');
+  }
+  function openFilter() {
+    var btn = findButton(['filter','country','negara','language','bahasa','countries']);
+    if (btn) { btn.click(); toast('Menu filter dibuka — pilih negara/bahasa di situ'); }
+    else toast('Menu filter tidak ketemu; cari ikon filter/negara di halaman');
+  }
+  function beep() {
+    try {
+      var ac = new (window.AudioContext || window.webkitAudioContext)();
+      var o = ac.createOscillator(), g = ac.createGain();
+      o.frequency.value = 880; g.gain.value = 0.05;
+      o.connect(g); g.connect(ac.destination); o.start();
+      setTimeout(function(){ o.stop(); ac.close(); }, 350);
+    } catch(e){}
+  }
+
+
+  // --- Mode hemat + statistik WebRTC ---
+  // Tangkap RTCPeerConnection yang dibuat halaman supaya getStats bisa dibaca
+  // dan bitrate/resolusi masuk dibatasi dari sisi klien sebisa mungkin.
+  var peerConns = [];
+  if (window.RTCPeerConnection) {
+    var OrigPC = window.RTCPeerConnection;
+    var WrappedPC = function (cfg) {
+      var pc = new OrigPC(cfg);
+      peerConns.push(pc);
+      pc.addEventListener('connectionstatechange', function () {
+        if (pc.connectionState === 'closed' || pc.connectionState === 'failed') {
+          peerConns = peerConns.filter(function (x) { return x !== pc; });
+        }
+      });
+      return pc;
+    };
+    WrappedPC.prototype = OrigPC.prototype;
+    Object.keys(OrigPC).forEach(function (k) { try { WrappedPC[k] = OrigPC[k]; } catch(e){} });
+    window.RTCPeerConnection = WrappedPC;
+  }
+  function applyHemat() {
+    // Batasi penerima video: resolusi/bitrate maksimum rendah saat hemat.
+    peerConns.forEach(function (pc) {
+      try {
+        pc.getReceivers().forEach(function (r) {
+          if (r.track && r.track.kind === 'video' && r.getParameters) {
+            var p = r.getParameters();
+            p.encodings = p.encodings && p.encodings.length ? p.encodings : [{}];
+            p.encodings.forEach(function (e) {
+              if (state.hemat) { e.maxBitrate = 250000; e.scaleResolutionDownBy = 2; }
+              else { delete e.maxBitrate; delete e.scaleResolutionDownBy; }
+            });
+            if (r.setParameters) r.setParameters(p).catch(function(){});
+          }
+        });
+        // Turunkan juga kualitas kirim sendiri saat hemat (hemat upload).
+        pc.getSenders().forEach(function (sd) {
+          if (sd.track && sd.track.kind === 'video' && sd.getParameters) {
+            var p = sd.getParameters();
+            p.encodings = p.encodings && p.encodings.length ? p.encodings : [{}];
+            p.encodings.forEach(function (e) {
+              if (state.hemat) { e.maxBitrate = 300000; e.maxFramerate = 15; }
+              else { delete e.maxBitrate; delete e.maxFramerate; }
+            });
+            if (sd.setParameters) sd.setParameters(p).catch(function(){});
+          }
+        });
+      } catch (e) {}
+    });
+    // Cadangan visual: kecilkan render video lawan saat hemat.
+    videos().forEach(function (v) {
+      if (v !== ownVideo()) v.style.filter = state.hemat ? 'contrast(102%)' : '';
+    });
+  }
+  var lastBytes = 0, lastStatsAt = 0;
+  function pollStats() {
+    var el = document.getElementById('oh-net');
+    if (!el) return;
+    var pc = peerConns[peerConns.length - 1];
+    if (!pc || !pc.getStats) { el.textContent = '📶 —'; return; }
+    pc.getStats(null).then(function (report) {
+      var ping = null, bytes = 0, loss = null, w = 0, hh = 0;
+      report.forEach(function (st) {
+        if (st.type === 'candidate-pair' && st.state === 'succeeded' && st.currentRoundTripTime != null)
+          ping = Math.round(st.currentRoundTripTime * 1000);
+        if (st.type === 'inbound-rtp' && st.kind === 'video') {
+          bytes = st.bytesReceived || 0;
+          if (st.packetsLost != null && st.packetsReceived)
+            loss = Math.round(1000 * st.packetsLost / (st.packetsLost + st.packetsReceived)) / 10;
+          w = st.frameWidth || w; hh = st.frameHeight || hh;
+        }
+      });
+      var now = Date.now(), kbps = null;
+      if (lastBytes && now > lastStatsAt) kbps = Math.round((bytes - lastBytes) * 8 / (now - lastStatsAt));
+      lastBytes = bytes; lastStatsAt = now;
+      el.textContent = '📶 ' + (ping != null ? ping + 'ms' : '—') +
+        (kbps != null ? ' · ' + kbps + 'kbps' : '') +
+        (loss != null ? ' · loss ' + loss + '%' : '') +
+        (w ? ' · ' + w + 'x' + hh : '');
+      if (state.hemat) applyHemat();
+    }).catch(function () { el.textContent = '📶 —'; });
+  }
+
+  // --- Transkrip lokal: hanya bila Web Speech API benar-benar ada ---
+  var recognition = null;
+  function toggleTranscript() {
+    var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) {
+      toast('Transkrip belum tersedia: Web Speech API tidak ada di WebView2 ini');
+      return;
+    }
+    if (recognition) { recognition.stop(); recognition = null; state.transcript = false; markToggle('oh-transcript', false); toast('Transkrip mati'); return; }
+    recognition = new SR();
+    recognition.lang = 'id-ID'; recognition.continuous = true; recognition.interimResults = false;
+    recognition.onresult = function (ev) {
+      var t = ev.results[ev.results.length - 1][0].transcript;
+      toast('🎙️ ' + t.slice(0, 90));
+      saveNote('transkrip: ' + t.slice(0, 200));
+    };
+    recognition.onerror = function () { toast('Transkrip error/berhenti'); };
+    recognition.start();
+    state.transcript = true; markToggle('oh-transcript', true);
+    toast('Transkrip lokal jalan (mikrofon sendiri)');
+  }
 
   var WARNING_PATTERNS = [
     /face (is )?not (detected|visible|found)/i,
@@ -76,7 +300,7 @@
     var btn = findButton(['next', 'berikutnya', 'selanjutnya', 'start', 'mulai', 'start chatting', 'mulai ngobrol']);
     if (btn) {
       btn.click();
-      state.nextCount++;
+      state.nextCount++; state.chatStartedAt = Date.now(); state.reminded = false;
       updateStats();
       toast('Next #' + state.nextCount);
     } else {
@@ -187,6 +411,19 @@
       '<button id="oh-dark" title="Mode gelap paksa">🌙</button>' +
       '<button id="oh-top" title="Selalu di atas">📌</button>' +
       '<button id="oh-devices" title="Info kamera/mikrofon">🎥</button>' +
+      '<button id="oh-blur" title="Blur latar kamera sendiri">🌫️ Blur</button>' +
+      '<label title="Terang wajah">💡 <input id="oh-bright" type="range" min="60" max="160" value="100" style="width:70px;vertical-align:middle"></label>' +
+      '<button id="oh-filter" title="Filter negara/bahasa">🌍 Filter</button>' +
+      '<button id="oh-note" title="Catat lawan bicara ini">📝 Catat</button>' +
+      '<button id="oh-history" title="Riwayat & catatan lokal">🗂️</button>' +
+      '<button id="oh-mic" title="Mute/unmute mikrofon (M)">🎙️</button>' +
+      '<button id="oh-cam" title="Kamera on/off (C)">📹</button>' +
+      '<label title="Pengingat menit obrolan, 0=mati">⏰ <input id="oh-remind" type="number" min="0" max="60" value="0" style="width:44px"></label>' +
+      '<button id="oh-panic" title="Panik: stop + minimize (P)" style="background:#7f1d1d!important">🚨 Panik</button>' +
+      '<button id="oh-hemat" title="Mode hemat: batasi bitrate/resolusi saat internet lemot">🐌 Hemat</button>' +
+      '<span id="oh-net" title="Statistik koneksi WebRTC" style="color:#8be9c9;font-size:12px">📶 —</span>' +
+      '<label title="Zoom kamera sendiri">🔎 <input id="oh-zoom" type="range" min="100" max="250" value="100" style="width:64px;vertical-align:middle"></label>' +
+      '<button id="oh-transcript" title="Transkrip omongan jadi teks lokal (bila didukung)">📜 Transkrip</button>' +
       '<button id="oh-cache" title="Bersihkan cache saja, tetap login">🧹 Cache</button>' +
       '<button id="oh-reset" title="Reset sesi: hapus cookie/cache/data situs lalu muat ulang">♻️ Reset Sesi</button>' +
       '<span id="oh-stats" style="color:#b8b8d0;font-size:12px"></span>' +
@@ -252,6 +489,30 @@
         setTimeout(function(){ location.href = 'https://ome.tv/'; }, 600);
       }
     };
+    document.getElementById('oh-blur').onclick = function () {
+      state.blur = !state.blur; markToggle('oh-blur', state.blur);
+      toast('Blur latar: ' + (state.blur ? 'ON (area tengah tetap tajam)' : 'OFF'));
+    };
+    document.getElementById('oh-bright').oninput = function (e) { state.bright = +e.target.value; };
+    document.getElementById('oh-filter').onclick = openFilter;
+    document.getElementById('oh-note').onclick = function () {
+      var t = prompt('Catatan singkat lawan bicara ini (tersimpan lokal):');
+      if (t) toast('Catatan tersimpan (' + saveNote(t) + ' total)');
+    };
+    document.getElementById('oh-history').onclick = showNotes;
+    document.getElementById('oh-mic').onclick = function(){ toggleMicCam('mic'); };
+    document.getElementById('oh-cam').onclick = function(){ toggleMicCam('cam'); };
+    document.getElementById('oh-panic').onclick = panic;
+    document.getElementById('oh-remind').onchange = function (e) {
+      state.remindMin = +e.target.value || 0; state.reminded = false;
+      toast(state.remindMin ? ('Pengingat di menit ke-' + state.remindMin) : 'Pengingat mati');
+    };
+    document.getElementById('oh-hemat').onclick = function () {
+      state.hemat = !state.hemat; markToggle('oh-hemat', state.hemat); applyHemat();
+      toast('Mode hemat: ' + (state.hemat ? 'ON — bitrate/resolusi dibatasi' : 'OFF'));
+    };
+    document.getElementById('oh-zoom').oninput = function (e) { state.zoom = e.target.value / 100; };
+    document.getElementById('oh-transcript').onclick = toggleTranscript;
     markToggle('oh-dark', true);
     updateStats();
   }
@@ -261,6 +522,9 @@
     if (tag === 'INPUT' || tag === 'TEXTAREA' || e.target.isContentEditable) return;
     if (e.code === 'Space' || e.code === 'ArrowRight') { e.preventDefault(); clickNext(); }
     else if (e.code === 'Escape') { clickStop(); }
+    else if (e.code === 'KeyM') { toggleMicCam('mic'); }
+    else if (e.code === 'KeyC') { toggleMicCam('cam'); }
+    else if (e.code === 'KeyP') { panic(); }
     else if (e.code === 'F9') {
       var bar = document.getElementById('ome-helper-bar');
       if (bar) { state.barVisible = !state.barVisible; bar.style.display = state.barVisible ? 'flex' : 'none'; }
@@ -276,7 +540,14 @@
       if (!document.getElementById('ome-helper-bar')) buildBar();
     });
     obs.observe(document.documentElement, { childList: true, subtree: true });
-    setInterval(function () { updateStats(); applyVolume(); }, 1000);
+    setInterval(function () {
+      updateStats(); applyVolume(); pollStats();
+      if (state.remindMin && state.chatStartedAt && !state.reminded &&
+          Date.now() - state.chatStartedAt >= state.remindMin * 60000) {
+        state.reminded = true; beep();
+        toast('Sudah ' + state.remindMin + ' menit ngobrol');
+      }
+    }, 1000);
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
   else boot();

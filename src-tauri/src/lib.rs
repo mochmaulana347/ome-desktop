@@ -11,6 +11,11 @@ fn set_always_on_top(window: tauri::WebviewWindow, on: bool) -> Result<(), Strin
 }
 
 #[tauri::command]
+fn minimize_window(window: tauri::WebviewWindow) -> Result<(), String> {
+    window.minimize().map_err(|e| format!("Gagal minimize: {e}"))
+}
+
+#[tauri::command]
 fn reset_session(window: tauri::WebviewWindow) -> Result<(), String> {
     // Bersihkan cookie/cache/data situs webview (seperti Clear browsing data
     // di Chrome), lalu muat ulang aplikasi OmeTV dari keadaan bersih.
@@ -45,7 +50,7 @@ fn save_screenshot(data: String) -> Result<String, String> {
 
 pub fn run() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![set_always_on_top, save_screenshot, reset_session])
+        .invoke_handler(tauri::generate_handler![set_always_on_top, save_screenshot, reset_session, minimize_window])
         .setup(|app| {
             let url: tauri::Url = "https://ome.tv/".parse().expect("URL ome.tv valid");
             WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))

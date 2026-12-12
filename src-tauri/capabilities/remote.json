@@ -4,5 +4,5 @@
   "description": "Hanya perintah helper untuk halaman ome.tv: always-on-top dan simpan foto kamera sendiri",
   "windows": ["main"],
   "remote": { "urls": ["https://ome.tv/*", "https://www.ome.tv/*"] },
-  "permissions": ["allow-set-always-on-top", "allow-save-screenshot", "allow-reset-session"]
+  "permissions": ["allow-set-always-on-top", "allow-save-screenshot", "allow-reset-session", "allow-minimize-window"]
 }
