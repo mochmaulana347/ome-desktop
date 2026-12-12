@@ -187,6 +187,8 @@
       '<button id="oh-dark" title="Mode gelap paksa">🌙</button>' +
       '<button id="oh-top" title="Selalu di atas">📌</button>' +
       '<button id="oh-devices" title="Info kamera/mikrofon">🎥</button>' +
+      '<button id="oh-cache" title="Bersihkan cache saja, tetap login">🧹 Cache</button>' +
+      '<button id="oh-reset" title="Reset sesi: hapus cookie/cache/data situs lalu muat ulang">♻️ Reset Sesi</button>' +
       '<span id="oh-stats" style="color:#b8b8d0;font-size:12px"></span>' +
       '<button id="oh-hide" title="Sembunyikan toolbar (F9 tampil lagi)">✕</button>';
     bar.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:2147483647;display:flex;gap:8px;align-items:center;' +
@@ -228,6 +230,27 @@
         toast('Kamera: ' + cams.length + ' · Mikrofon: ' + mics.length +
           (cams[0] && cams[0].label ? ' · ' + cams[0].label : ' · (label muncul setelah izin kamera)'));
       }).catch(function (e) { toast('Gagal baca perangkat: ' + e.message); });
+    };
+    document.getElementById('oh-cache').onclick = function () {
+      var done = function () { toast('Cache dibersihkan, memuat ulang…'); setTimeout(function(){ location.reload(); }, 600); };
+      if (window.caches && caches.keys) {
+        caches.keys().then(function (ks) {
+          return Promise.all(ks.map(function (k) { return caches.delete(k); }));
+        }).then(done).catch(done);
+      } else done();
+    };
+    document.getElementById('oh-reset').onclick = function () {
+      if (!confirm('Reset sesi? Cookie, cache, dan data situs OmeTV di aplikasi ini dihapus, lalu halaman dimuat ulang dari bersih.')) return;
+      try {
+        localStorage.clear(); sessionStorage.clear();
+      } catch (e) {}
+      var inv = window.__TAURI__ && window.__TAURI__.core && window.__TAURI__.core.invoke;
+      if (inv) {
+        inv('reset_session').catch(function (e) { toast('Reset gagal: ' + e); });
+      } else {
+        toast('Perintah reset tidak tersedia, memuat ulang…');
+        setTimeout(function(){ location.href = 'https://ome.tv/'; }, 600);
+      }
     };
     markToggle('oh-dark', true);
     updateStats();

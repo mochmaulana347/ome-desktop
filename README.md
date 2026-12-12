@@ -49,3 +49,8 @@ cargo tauri build
 ```
 
 Build resmi dibuat otomatis lewat GitHub Actions (`.github/workflows/build-windows.yml`) setiap push ke `main`.
+
+## v1.1.0 — perbaikan landing page mobile
+- Penyebab versi 1.0.0 membuka landing page "install aplikasi": ome.tv mendeteksi perangkat dari user-agent. UA mobile diarahkan 301 ke m.ome.tv (landing install), UA desktop Chrome Windows mendapat aplikasi video chat (200). WebView2 mentah terdeteksi bukan desktop biasa.
+- Perbaikan: user-agent desktop Chrome 131 Windows diset eksplisit di webview, URL awal https://ome.tv/.
+- Tombol baru: 🧹 Cache (bersihkan cache saja, tetap login) dan ♻️ Reset Sesi (hapus cookie/cache/data situs aplikasi lalu muat ulang dari bersih, seperti Clear browsing data di Chrome).

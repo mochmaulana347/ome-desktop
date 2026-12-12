@@ -11,6 +11,19 @@ fn set_always_on_top(window: tauri::WebviewWindow, on: bool) -> Result<(), Strin
 }
 
 #[tauri::command]
+fn reset_session(window: tauri::WebviewWindow) -> Result<(), String> {
+    // Bersihkan cookie/cache/data situs webview (seperti Clear browsing data
+    // di Chrome), lalu muat ulang aplikasi OmeTV dari keadaan bersih.
+    window
+        .clear_all_browsing_data()
+        .map_err(|e| format!("Gagal reset sesi: {e}"))?;
+    let url: tauri::Url = "https://ome.tv/".parse().expect("URL ome.tv valid");
+    window
+        .navigate(url)
+        .map_err(|e| format!("Gagal memuat ulang: {e}"))
+}
+
+#[tauri::command]
 fn save_screenshot(data: String) -> Result<String, String> {
     let bytes = STANDARD
         .decode(data)
@@ -32,14 +45,19 @@ fn save_screenshot(data: String) -> Result<String, String> {
 
 pub fn run() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![set_always_on_top, save_screenshot])
+        .invoke_handler(tauri::generate_handler![set_always_on_top, save_screenshot, reset_session])
         .setup(|app| {
-            let url: tauri::Url = "https://ome.tv".parse().expect("URL ome.tv valid");
+            let url: tauri::Url = "https://ome.tv/".parse().expect("URL ome.tv valid");
             WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
                 .title("Ome Helper")
                 .inner_size(1280.0, 820.0)
                 .min_inner_size(900.0, 600.0)
                 .center()
+                // UA desktop Chrome Windows yang mutakhir. Tanpa ini WebView2
+                // mentah terdeteksi ome.tv sebagai perangkat mobile/bot dan
+                // disajikan landing page install aplikasi, bukan video chat.
+                // Terverifikasi: UA desktop -> 200 app, UA mobile -> 301 m.ome.tv.
+                .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
                 .initialization_script(include_str!("helper.js"))
                 // WebView2: izinkan prompt media tampil/diterima untuk kamera+mic.
                 // --use-fake-ui-for-media-stream hanya melewati dialog izin bawaan
