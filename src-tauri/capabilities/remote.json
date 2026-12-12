@@ -1,8 +1,24 @@
 {
   "$schema": "https://schema.tauri.app/config/2/capability",
   "identifier": "remote-ome",
-  "description": "Hanya perintah helper untuk halaman ome.tv: always-on-top dan simpan foto kamera sendiri",
+  "description": "Perintah helper untuk halaman ome.tv: spoofer identitas, proxy, kamera virtual, reset sesi, always-on-top",
   "windows": ["main"],
   "remote": { "urls": ["https://ome.tv/*", "https://www.ome.tv/*"] },
-  "permissions": ["allow-set-always-on-top", "allow-save-screenshot", "allow-reset-session", "allow-minimize-window"]
+  "permissions": [
+    "allow-set-always-on-top",
+    "allow-save-screenshot",
+    "allow-reset-session",
+    "allow-minimize-window",
+    "allow-get-identity",
+    "allow-get-settings",
+    "allow-save-settings",
+    "allow-rotate-fingerprint",
+    "allow-new-identity",
+    "allow-identity-patch",
+    "allow-set-proxy",
+    "allow-proxy-rotate",
+    "allow-wipe-data",
+    "allow-restart-app",
+    "allow-runtime-info"
+  ]
 }

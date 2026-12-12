@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<title>Ome Helper — uji panel helper</title>
+<style>
+  body{background:#12121c;color:#e9e9f5;font:13px/1.5 ui-monospace,Consolas,monospace;padding:18px;margin:0}
+  h2{font:800 16px system-ui;color:#ffd166;margin:0 0 12px}
+  pre{white-space:pre-wrap;word-break:break-word}
+</style>
+</head>
+<body>
+<h2>Ome Helper — uji panel helper (helper.js)</h2>
+<pre id="out">menguji…</pre>
+
+<script>
+window.__errors = [];
+window.addEventListener('error', function (e) {
+  window.__errors.push((e.message || 'error') + ' @ ' + (e.filename || '') + ':' + (e.lineno || 0));
+});
+window.addEventListener('unhandledrejection', function (e) {
+  window.__errors.push('unhandledrejection: ' + (e.reason && e.reason.message || e.reason));
+});
+
+window.__OME_IDENTITY__ = {
+  id: 'Kq3Xv9Tb2A', created_at: 1765000000, rotate_count: 3,
+  ua: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36',
+  platform: 'Win32', vendor: 'Google Inc.', hardware_concurrency: 12, device_memory: 8, max_touch_points: 0,
+  language: 'id-ID', languages: ['id-ID', 'id'], timezone: 'Asia/Jakarta', tz_offset_min: -420,
+  screen_w: 1600, screen_h: 900, avail_w: 1600, avail_h: 860, color_depth: 24, pixel_ratio: 1.25,
+  gpu_vendor: 'Google Inc. (NVIDIA)', gpu_renderer: 'ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 Direct3D11 vs_5_0 ps_5_0, D3D11)',
+  canvas_seed: 1234567.5, audio_seed: 7654321.25, rect_jitter: 0.02,
+  webrtc_mode: 'mdns', fake_local_ip: '192.168.44.77',
+  cam_label: 'HD Webcam C920', mic_label: 'Microphone (Realtek(R) Audio)',
+  cam_id: 'ZmFrZUNhbUlkQ2FtOTk5OTk5OTk5OTk5', mic_id: 'ZmFrZU1pY0lkTWlrOTk5OTk5OTk5OTk5',
+  do_not_track: null, brand_version: '133.0.0.0', platform_version: '15.0.0', proxy: ''
+};
+window.__OME_SETTINGS__ = {
+  webrtc_leak_block: true, canvas_noise: true, audio_noise: true, tz_spoof: true, rect_jitter_on: true,
+  hide_tauri: true, kill_overlays: true, auto_dismiss: true, hide_promo: true, keep_alive: true,
+  vcam_mode: 'real', vcam_always: true, start_safe: false, devtools: false,
+  proxy_pool: ['socks5://127.0.0.1:1080'], auto_greet: 'hai', autoskip_countries: '', autoskip_block: ''
+};
+</script>
+<script src="../src-tauri/src/spoofer.js"></script>
+<script src="../src-tauri/src/helper.js"></script>
+<script>
+(function () {
+  function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+  function $(id) { return document.getElementById(id); }
+
+  window.__report = async function () {
+    await sleep(1600);
+    var rows = [];
+    function chk(name, ok, extra) {
+      rows.push((ok ? 'PASS  ' : 'FAIL  ') + name + (extra !== undefined ? ': ' + extra : ''));
+    }
+
+    chk('#ome-helper-bar ada', !!$('ome-helper-bar'));
+    chk('tombol Next ada', !!$('oh-next'));
+    chk('tombol Menu ada', !!$('oh-menu'));
+    chk('tombol Panik ada', !!$('oh-panic'));
+    chk('#ome-helper-panel ada', !!$('ome-helper-panel'));
+    chk('panel tersembunyi saat start', $('ome-helper-panel') && getComputedStyle($('ome-helper-panel')).display === 'none');
+
+    var tabs = document.querySelectorAll('#ome-helper-panel .oh-tab');
+    chk('5 tab tersedia', tabs.length === 5, tabs.length);
+
+    // buka panel lewat F8 dan pindah tab
+    document.dispatchEvent(new KeyboardEvent('keydown', { code: 'F8', key: 'F8', bubbles: true }));
+    await sleep(120);
+    chk('F8 membuka panel', getComputedStyle($('ome-helper-panel')).display === 'block');
+
+    var names = ['ban', 'cam', 'block', 'tool', 'info'];
+    for (var i = 0; i < names.length; i++) {
+      var btn = document.querySelector('#ome-helper-panel .oh-tab[data-tab="' + names[i] + '"]');
+      btn.click();
+      await sleep(80);
+      var page = document.querySelector('#ome-helper-panel .oh-page[data-page="' + names[i] + '"]');
+      chk('tab ' + names[i] + ' menampilkan halamannya', page && page.style.display === 'block');
+    }
+
+    // kontrol penting
+    var ids = ['oh-c-webrtc', 'oh-c-canvas', 'oh-c-audio', 'oh-c-tz', 'oh-c-rect', 'oh-c-tauri',
+      'oh-c-kill', 'oh-c-dismiss', 'oh-c-promo', 'oh-c-keepalive', 'oh-c-vcam-always',
+      'oh-vcam-mode', 'oh-vcam-size', 'oh-proxy-pool', 'oh-voice', 'oh-boost', 'oh-autoskip-wl',
+      'oh-autoskip-bl', 'oh-greet', 'oh-fp-summary', 'oh-fp-live'];
+    var missing = ids.filter(function (id) { return !$(id); });
+    chk('semua kontrol panel ada', missing.length === 0, missing.join(',') || 'lengkap');
+
+    chk('toggle kill_overlays mengikuti settings', $('oh-c-kill').checked === true);
+    chk('daftar proxy terisi dari settings', $('oh-proxy-pool').value.indexOf('socks5') >= 0);
+    chk('pesan pembuka terisi', $('oh-greet').value === 'hai');
+    chk('ringkasan sidik jari terisi', ($('oh-fp-summary').textContent || '').indexOf('ID') === 0, ($('oh-fp-summary').textContent || '').slice(0, 42).replace(/\n/g, ' / '));
+
+    // toggle mempengaruhi spoofer
+    var kill = $('oh-c-kill');
+    kill.checked = false;
+    kill.dispatchEvent(new Event('change'));
+    await sleep(60);
+    chk('toggle kill_overlays mematikan killer', window.__OME.state.killOverlays === false);
+    kill.checked = true;
+    kill.dispatchEvent(new Event('change'));
+    await sleep(60);
+    chk('toggle kill_overlays menyalakan killer', window.__OME.state.killOverlays === true);
+
+    // safe mode
+    $('oh-safe') && $('oh-safe').click();
+    await sleep(120);
+    chk('mode aman mematikan killer', window.__OME.state.killOverlays === false);
+    $('oh-safe') && $('oh-safe').click();
+    await sleep(120);
+
+    // tabel sidik jari tampil
+    chk('snapshot spoofer bisa dibaca', !!window.__OME.snapshot().ua);
+    chk('helper melaporkan suara/efek tanpa error', window.__errors.length === 0, window.__errors.join(' | ') || 'bersih');
+
+    var pass = rows.filter(function (r) { return r.indexOf('PASS') === 0; }).length;
+    var fail = rows.filter(function (r) { return r.indexOf('FAIL') === 0; }).length;
+    rows.unshift(fail === 0 ? ('RINGKASAN: ' + pass + ' PASS, 0 FAIL') : ('RINGKASAN: ' + pass + ' PASS, ' + fail + ' FAIL'));
+    return rows.join('\n');
+  };
+
+  window.addEventListener('load', function () {
+    window.__report().then(function (t) { document.getElementById('out').textContent = t; })
+      .catch(function (e) { document.getElementById('out').textContent = 'ERROR: ' + (e && e.stack || e); });
+  });
+})();
+</script>
+</body>
+</html>

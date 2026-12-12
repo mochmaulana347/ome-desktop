@@ -1,36 +1,105 @@
-# Ome Helper
+# Ome Helper v2.0.0
 
-Wrapper desktop ringan (Tauri v2 + Rust) untuk [ome.tv](https://ome.tv), dengan toolbar helper sendiri bertema gelap ungu/teal. Ini **bukan aplikasi resmi OmeTV** dan tidak berafiliasi dengan mereka.
+Wrapper desktop **ome.tv** (Tauri v2 + Rust + WebView2) dengan lapisan *cheat layer*:
+spoofer sidik jari perangkat, kamera virtual, pembunuh overlay peringatan, proxy
+rotasi, dan panel helper. Ini **bukan aplikasi resmi OmeTV** dan tidak berafiliasi
+dengan mereka.
 
-## Fitur helper
+Isi repo:
 
-- Toolbar atas yang bisa disembunyikan (tombol ✕, tampil lagi dengan **F9**)
-- Tombol **Next** besar + shortcut **Spasi / Panah kanan**, **Stop** dengan **Esc**
-- Slider volume lawan bicara
-- 📷 Foto frame kamera **sendiri** saja (tersimpan ke `Pictures/OmeHelper`) — tidak merekam lawan bicara
-- 🌙 Mode gelap paksa, 📌 always-on-top
-- 🎥 Info jumlah kamera/mikrofon yang terdeteksi
-- Timer sesi + penghitung berapa kali Next
-- Overlay peringatan "wajah tidak terdeteksi" disembunyikan **secara visual saja** dari tampilan
+```
+src-tauri/src/lib.rs        window, command Tauri, injeksi script
+src-tauri/src/identitas.rs  generator + penyimpanan identitas (Rust, tanpa crate tambahan)
+src-tauri/src/spoofer.js    patch navigator/screen/WebGL/canvas/audio/WebRTC + kamera virtual + blocker
+src-tauri/src/helper.js     toolbar + panel 5 tab (helper.js hanya jalan di frame utama)
+tools/fp-selftest.html      halaman uji sidik jari (dibuka di Edge/Chrome)
+tools/ui-selftest.html      halaman uji panel helper
+tools/fp-test.mjs           harness CDP: jalankan halaman uji di Edge/Chrome headless
+```
 
-## Penting soal overlay peringatan
+## Cara kerja anti-ban (teknis)
 
-Yang disembunyikan hanya tampilannya di layar kamu. Deteksi dan moderasi OmeTV di sisi mereka **tetap berjalan penuh** — aplikasi ini tidak mengakali deteksi, ban, atau sistem keamanan apa pun. Kalau wajah memang tidak terlihat kamera, akunmu tetap bisa kena peringatan atau ban dari OmeTV seperti biasa. Pakai dengan sopan dan ikuti aturan mereka: wajah terlihat jelas, berpakaian pantas, jangan rekam/sebar lawan bicara tanpa izin.
+ome.tv mengunci identitas pemakai dari beberapa sumber. Modul ini menyentuh
+ketiganya:
 
-## Install (Windows)
+| Sumber identitas | Cara lama | Yang dilakukan v2.0.0 |
+| --- | --- | --- |
+| Cookie / localStorage / IndexedDB | satu profil WebView2 | **profil WebView2 per identitas** (`profiles/p-<id>`), jadi "Identitas Baru" = perangkat baru bagi situs |
+| Sidik jari browser | satu nilai statis | **rotasi**: UA + client hints, platform, core, RAM, bahasa, timezone+offset, layar+dpr, WebGL vendor/renderer, noise canvas, noise audio, jitter rect, plugin PDF, label/deviceId kamera-mikrofon |
+| IP keluar | IP rumah | **proxy per identitas** (`socks5://` atau `http://`) + daftar proxy untuk rotasi manual |
+| Kebocoran IP LAN via WebRTC | host candidate berisi IP LAN asli | ICE candidate & SDP di-scrub jadi mDNS/fake IP + flag `--force-webrtc-ip-handling-policy=disable_non_proxied_udp` |
 
-1. Unduh installer `.exe` (NSIS) atau `.msi` dari artifact build.
-2. SmartScreen mungkin protes karena aplikasi tidak ditandatangani: klik **More info → Run anyway**.
-3. Buka **Ome Helper**, login seperti biasa di dalam aplikasi (cookie terpisah di profil WebView, tidak nyampur browser utama).
+Tombol di tab **🛡️ Anti-Ban**:
 
-## Kamera & mikrofon
+- **🎲 Rotasi Live** — sidik jari baru (seed canvas/audio, GPU, layar, deviceId, UA runtime)
+  tanpa menghapus cookie. Cukup untuk mengubah "perangkat" yang dilihat situs.
+- **🔁 Rotasi + Reload** — sidik jari baru **dan** cookie/cache/data situs dibersihkan.
+- **🆕 Identitas Baru** — id baru → folder profil WebView2 baru → aplikasi restart.
+  Ini yang paling bersih: cookie, storage, service worker, dan sidik jari semuanya baru.
+- **🧹 Wipe Data** — hapus data situs saja.
+- **🌐 Set Proxy / 🔄 Proxy Berikutnya / 🔌 Cek IP Keluar** — proxy masuk ke `identity.json`
+  dan dipakai saat window dibuat ulang (restart). "Cek IP Keluar" memanggil `api.ipify.org`
+  supaya kelihatan IP yang dipakai sekarang.
 
-Aplikasi memakai WebView2 (mesin Edge bawaan Windows). Izin kamera/mikrofon diatur Windows:
+Semua nilai disimpan di:
 
-- **Settings → Privacy & security → Camera** → nyalakan *Camera access* dan *Let desktop apps access your camera*
-- **Settings → Privacy & security → Microphone** → sama untuk mikrofon
+```
+%APPDATA%\id.omehelper.app\identity.json    sidik jari aktif (UA, GPU, seed, proxy, ...)
+%APPDATA%\id.omehelper.app\settings.json    toggle panel (dipakai saat window dibuat)
+%APPDATA%\id.omehelper.app\profiles\p-<id>\ profil WebView2 per identitas
+```
 
-Kalau kamera tetap hitam: tutup aplikasi lain yang memakai kamera (Zoom/OBS/browser), lalu restart Ome Helper.
+## Kamera virtual (anti "wajah tidak terdeteksi")
+
+Overlay "tunjukkan wajah / kamera tertutup" muncul karena ome.tv tidak menerima
+track video yang hidup. Tab **🎥 Kamera** menyediakan sumber:
+
+- **Real** — kamera asli, dengan fallback otomatis: kalau kamera tidak ada,
+  ditolak, atau dipakai proses lain, aplikasi tetap memberi **track video hidup**
+  (avatar) sehingga situs tidak pernah melihat "kamera mati".
+- **Avatar animasi** — wajah digambar prosedural: mata berkedip, mulut bergerak,
+  kepala bergoyang. Selalu ada gerakan, jadi pemeriksaan "ada wajah/ada gerakan"
+  di sisi klien lolos.
+- **Gambar** / **Video loop** — file sendiri (JPG/PNG/MP4/WebM) dipakai sebagai
+  sumber kamera.
+- **Beku** — ambil 1 frame kamera asli lalu loop frame itu.
+
+Setiap `getUserMedia` mengembalikan **clone** track kanvas, jadi kalau situs
+memanggil `track.stop()` (mis. tombol kamera off mereka), stream lain tetap hidup
+dan pratinjau sendiri tidak mati.
+
+## Pembunuh overlay (tab 🚫 Blocker)
+
+1. Pindai DOM tiap 900 ms untuk elemen daun yang teksnya cocok dengan pola
+   peringatan (`face not detected`, `wajah tidak terdeteksi`, `nyalakan kamera`,
+   `tetap di depan kamera`, …), lalu sembunyikan **wadah overlay** terdekat
+   (`display:none` + `pointer-events:none`, ditandai `data-ome-blocker`).
+2. Auto-klik tombol `Continue / OK / Mengerti / Verifikasi / Retry / Tutup`.
+3. `document.elementFromPoint` dipatch supaya klik menembus lapisan pemblokir
+   yang tidak bisa dihapus.
+4. Promo/landing `#page-wrap` + popup QR disembunyikan (bisa dimatikan).
+5. **Anti-AFK**: `document.hidden`/`visibilityState`/`hasFocus` dipaksa aktif,
+   plus flag Chromium anti-throttling di `lib.rs`, jadi sesi tidak diputus karena
+   jendela dianggap tidak aktif.
+
+Statistik jumlah overlay yang diblok tampil di tab Blocker dan tab Info.
+
+## Panel helper (tab 🧰 Helper)
+
+- **Ubah suara mikrofon**: Robot (ring modulation), Radio (distorsi + bandpass),
+  Deep (low shelf), plus gain mic dan echo. Diproses lewat WebAudio
+  (`MediaStreamDestination`), jadi yang dikirim ke ome.tv sudah suara berubah.
+- **Boost volume lawan bicara** sampai 400% (`GainNode` pada `srcObject` video lawan).
+- **Auto-next pintar**: whitelist/blacklist negara, batas durasi obrolan,
+  skip kalau lawan tidak mengirim video selama N detik.
+- **Pesan pembuka otomatis**: dikirim sekali per lawan baru (kalau ome.tv
+  menyediakan kolom chat; kalau tidak ada, tombolnya melapor).
+- **TTS**: bacakan chat lawan (kalau Web Speech API tersedia di WebView2).
+- 📷 Foto kamera sendiri, 📌 always-on-top, ⬇️ ekspor riwayat sesi (JSON).
+- Toolbar tetap membawa fitur lama: Next/Stop, volume, sensor blur video lawan,
+  blur latar + latar panggung (Kampung/Warung/Pos Ronda), terang wajah, zoom,
+  filter negara, catatan lawan, mute/kamera, pengingat, mode hemat, statistik
+  WebRTC, transkrip lokal, cache, reset sesi, mode aman, panik.
 
 ## Shortcut
 
@@ -38,41 +107,60 @@ Kalau kamera tetap hitam: tutup aplikasi lain yang memakai kamera (Zoom/OBS/brow
 | --- | --- |
 | Spasi / → | Next (atau Start kalau belum mulai) |
 | Esc | Stop |
+| M / C | Mute / kamera on-off |
+| P | Panik (stop + minimize) |
+| F8 | Buka/tutup panel helper |
 | F9 | Sembunyikan/tampilkan toolbar |
 
-## Build sendiri
+## Uji sendiri
+
+Tersedia self-test yang menjalankan `spoofer.js` / `helper.js` di Edge/Chrome asli
+lewat DevTools Protocol (tanpa dependency npm, Node 22+):
 
 ```powershell
-# butuh Rust + WebView2 runtime
+node tools/fp-test.mjs                          # 31 pemeriksaan sidik jari
+node tools/fp-test.mjs tools/ui-selftest.html   # 23 pemeriksaan panel helper
+```
+
+Hasil terakhir di mesin build: **31 PASS / 0 FAIL** (sidik jari) dan
+**23 PASS / 0 FAIL** (panel). Yang diuji antara lain: UA/platform/core/RAM/bahasa/
+timezone/layar/dpr, WebGL vendor+renderer, determinisme noise canvas & audio
+(berubah saat noise dimatikan), jitter rect, tidak ada IP privat di ICE candidate,
+label + deviceId kamera-mikrofon, kamera virtual benar-benar mengirim frame
+640×480, overlay peringatan benar-benar jadi `display:none`.
+
+## Build
+
+Butuh Rust + MSVC Build Tools + WebView2 runtime:
+
+```powershell
 cargo install tauri-cli --version "^2"
 cargo tauri build
 ```
 
-Build resmi dibuat otomatis lewat GitHub Actions (`.github/workflows/build-windows.yml`) setiap push ke `main`.
+Atau andalkan GitHub Actions: `.github/workflows/build-windows.yml` membuat
+installer MSI/NSIS setiap push ke `main` (artefak `OmeHelper-windows`).
 
-## v1.1.0 — perbaikan landing page mobile
-- Penyebab versi 1.0.0 membuka landing page "install aplikasi": ome.tv mendeteksi perangkat dari user-agent. UA mobile diarahkan 301 ke m.ome.tv (landing install), UA desktop Chrome Windows mendapat aplikasi video chat (200). WebView2 mentah terdeteksi bukan desktop biasa.
-- Perbaikan: user-agent desktop Chrome 131 Windows diset eksplisit di webview, URL awal https://ome.tv/.
-- Tombol baru: 🧹 Cache (bersihkan cache saja, tetap login) dan ♻️ Reset Sesi (hapus cookie/cache/data situs aplikasi lalu muat ulang dari bersih, seperti Clear browsing data di Chrome).
+## Batasan yang jujur
 
-## v1.2.0 — helper yang tidak disediakan OmeTV
-- 🌫️ Blur latar kamera sendiri + 💡 terang wajah (pipeline canvas di stream keluar; area tengah/orang tetap tajam — ini blur vignette elips, BUKAN segmentasi ML orang-vs-latar, jujur apa adanya).
-- 🐌 Mode hemat: batasi bitrate/resolusi stream masuk+keluar dari sisi klien (RTCRtpReceiver/Sender setParameters) saat internet lemot.
-- 📶 Statistik koneksi WebRTC getStats: ping, bitrate masuk, packet loss, resolusi lawan, tampil di toolbar.
-- 🌍 Filter negara/bahasa sekali klik (membuka menu filter halaman), 📝 catatan lawan bicara + 🗂️ riwayat lokal, 🚨 tombol panik (stop+minimize), 🎙️/📹 shortcut mute/kamera (M/C), ⏰ pengingat menit obrolan, 🔎 zoom kamera sendiri, peredam bising mikrofon (noiseSuppression+echoCancellation).
-- 📜 Transkrip: hanya jalan bila Web Speech API ada di WebView2; bila tidak ada, tombolnya bilang belum tersedia (tidak pura-pura jalan). Transkrip dari mikrofon sendiri, bukan merekam lawan.
-- ♻️ Reset Sesi + 🧹 Cache (dari v1.1.0, UA desktop anti-landing-mobile tetap).
+- Deteksi & moderasi di **sisi server** ome.tv tidak diubah: yang diubah adalah
+  data yang dikirim klien. Kalau mereka memutuskan berdasarkan isi video/kebiasaan
+  sesi, itu tetap terjadi.
+- Kalau sidik jari baru tetap "dikenali", urutan yang masuk akal dicoba:
+  Rotasi Live → Rotasi + Reload → Identitas Baru → ganti IP (proxy).
+- Proxy `socks5` tanpa autentikasi paling mulus di WebView2; `http://user:pass@host`
+  kadang memunculkan dialog autentikasi bawaan Edge.
+- Panel helper hidup di halaman, jadi ikut hilang kalau ome.tv melakukan reload
+  penuh — skrip diinjeksi ulang otomatis saat navigasi.
 
-## v1.3.0 — paket final terkunci
-Fitur final: UA desktop (anti landing mobile), 🐌 mode hemat, 📶 statistik koneksi, 📝 tandai/catatan lawan bicara lokal, 🌫️ blur latar + 🎭 latar panggung virtual sederhana (Kampung/Warung/Pos Ronda digambar prosedural; tanpa segmentasi ML, orang di elips tengah tetap tajam), ♻️ reset sesi + 🧹 cache, 🛡️ sensor otomatis video lawan (blur sampai user klik video untuk menampilkan, reset tiap Next), plus pendukung: terang wajah, zoom, filter negara, panik, shortcut mute/kamera, pengingat, peredam bising, transkrip bila Web Speech API ada. Helper pajangan penduplikasi tombol bawaan (gelap/always-on-top/info perangkat/foto) dibuang dari toolbar.
+## Riwayat versi
 
-## v1.4.0 — perbaikan landing page
-OmeTV desktop memang menyajikan halaman landing promosi install aplikasi
-mobile (#page-wrap) bersama aplikasi video chat (#app). Versi ini
-menyembunyikan landing dan menampilkan #app layar penuh, membuka
-https://ome.tv/#app langsung. Bukan deteksi mobile server: UA desktop,
-client hints desktop maupun mobile, dan tanpa UA semua mendapat HTTP 200
-dari ome.tv (terverifikasi curl 2026-12-12).
-
-## v1.5.0 — perbaikan layar hitam
-Penyebab: injeksi lama menyembunyikan landing dan memaksa layout `#app` sebelum aplikasi video chat OmeTV selesai ter-render (diisi JS dari cdn.ome.tv), ditambah latar gelap default, sehingga layar tampak hitam kosong. Sekarang injeksi menunggu `#app` berisi video/elemen, hanya menyembunyikan landing tanpa mengubah layout aplikasi, mode gelap paksa mati secara default, kamera tidak dibungkus canvas kecuali blur/zoom/terang aktif, dan ada tombol **🆘 Mode Aman** di toolbar untuk mematikan semua injeksi visual bila layar hitam.
+- **v2.0.0** — spoofer identitas (navigator/screen/WebGL/canvas/audio/timezone/rects/WebRTC),
+  profil WebView2 per identitas, proxy + rotasi, kamera virtual (avatar/gambar/video/beku)
+  dengan fallback anti "kamera mati", pembunuh overlay + auto-dismiss + anti-AFK,
+  panel 5 tab, ubah suara, boost volume, auto-next berbasis aturan, self-test CDP.
+- **v1.5.0** — perbaikan layar hitam: injeksi aman menunggu app siap + Mode Aman.
+- **v1.4.0** — sembunyikan landing promosi mobile, tampilkan `#app` saja.
+- **v1.3.0** — sensor video lawan, latar panggung virtual, toolbar ramping.
+- **v1.2.0** — blur latar, mode hemat, statistik WebRTC, panik, filter, catatan, zoom, transkrip.
+- **v1.1.0** — UA desktop Chrome agar `ome.tv` membuka app, bukan landing mobile + Reset Sesi.

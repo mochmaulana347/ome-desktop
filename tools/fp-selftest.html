@@ -1,0 +1,284 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<title>Ome Helper — uji sidik jari</title>
+<style>
+  body{background:#12121c;color:#e9e9f5;font:13px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace;padding:18px;margin:0}
+  h2{font:800 16px system-ui;color:#ffd166;margin:0 0 4px}
+  p.hint{color:#8b8bb0;font:12px system-ui;margin:0 0 14px}
+  pre{white-space:pre-wrap;word-break:break-word}
+  .pass{color:#5ee6a8}.fail{color:#ff7b7b}
+</style>
+</head>
+<body>
+<h2>Ome Helper — sidik jari yang dilihat situs</h2>
+<p class="hint">Halaman uji untuk spoofer.js. Buka di Edge/Chrome biasa atau lewat tools/fp-test.mjs.</p>
+<pre id="out">menguji…</pre>
+
+<script>
+// Identitas contoh — bentuknya sama persis dengan yang ditulis Rust
+// (src-tauri/src/identitas.rs).
+window.__OME_IDENTITY__ = {
+  id: 'Kq3Xv9Tb2A',
+  created_at: 1765000000,
+  rotate_count: 3,
+  ua: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36',
+  platform: 'Win32',
+  vendor: 'Google Inc.',
+  hardware_concurrency: 12,
+  device_memory: 8,
+  max_touch_points: 0,
+  language: 'id-ID',
+  languages: ['id-ID', 'id', 'en-US', 'en'],
+  timezone: 'Asia/Jakarta',
+  tz_offset_min: -420,
+  screen_w: 1600,
+  screen_h: 900,
+  avail_w: 1600,
+  avail_h: 860,
+  color_depth: 24,
+  pixel_ratio: 1.25,
+  gpu_vendor: 'Google Inc. (NVIDIA)',
+  gpu_renderer: 'ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 Direct3D11 vs_5_0 ps_5_0, D3D11)',
+  canvas_seed: 1234567.5,
+  audio_seed: 7654321.25,
+  rect_jitter: 0.02,
+  webrtc_mode: 'mdns',
+  fake_local_ip: '192.168.44.77',
+  cam_label: 'HD Webcam C920',
+  mic_label: 'Microphone (Realtek(R) Audio)',
+  cam_id: 'ZmFrZUNhbUlkQ2FtOTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk',
+  mic_id: 'ZmFrZU1pY0lkTWlrOTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk',
+  do_not_track: null,
+  brand_version: '133.0.0.0',
+  platform_version: '15.0.0',
+  proxy: ''
+};
+window.__OME_SETTINGS__ = {
+  webrtc_leak_block: true,
+  canvas_noise: true,
+  audio_noise: true,
+  tz_spoof: true,
+  rect_jitter_on: true,
+  hide_tauri: true,
+  kill_overlays: true,
+  auto_dismiss: true,
+  hide_promo: true,
+  keep_alive: true,
+  vcam_mode: 'avatar',
+  vcam_always: true,
+  start_safe: false,
+  devtools: false,
+  proxy_pool: [],
+  auto_greet: '',
+  autoskip_countries: '',
+  autoskip_block: ''
+};
+</script>
+<script src="../src-tauri/src/spoofer.js"></script>
+<script>
+(function () {
+  var rows = [];
+  function chk(name, got, expect) {
+    var ok = String(got) === String(expect);
+    rows.push((ok ? 'PASS  ' : 'FAIL  ') + name + ': ' + got + (ok ? '' : '   (harap: ' + expect + ')'));
+    return ok;
+  }
+  function info(name, got) { rows.push('INFO  ' + name + ': ' + got); }
+  function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+
+  function hash(str) {
+    var h = 2166136261 >>> 0;
+    for (var i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
+    return (h >>> 0).toString(16);
+  }
+  function drawTestCanvas() {
+    var c = document.createElement('canvas');
+    c.width = 240; c.height = 64;
+    var ctx = c.getContext('2d');
+    ctx.textBaseline = 'top';
+    ctx.font = '16px Arial';
+    ctx.fillStyle = '#f60'; ctx.fillRect(4, 4, 120, 24);
+    ctx.fillStyle = '#069'; ctx.fillText('Ome,Helper!°', 6, 6);
+    ctx.fillStyle = 'rgba(102,204,0,0.7)'; ctx.fillText('Ome,Helper!°', 8, 30);
+    return c;
+  }
+  function canvasHash() { return hash(drawTestCanvas().toDataURL()); }
+
+  function rectTest() {
+    var d = document.createElement('div');
+    d.style.cssText = 'width:100px;height:50px;position:absolute;left:10px;top:10px';
+    document.body.appendChild(d);
+    var a = d.getBoundingClientRect().x;
+    var b = d.getBoundingClientRect().x;
+    var w = d.getBoundingClientRect().width;
+    d.remove();
+    return { a: a, b: b, w: w };
+  }
+
+  async function iceTest() {
+    if (!window.RTCPeerConnection) return ['(tanpa WebRTC)'];
+    var pc = new RTCPeerConnection({ iceServers: [] });
+    var cands = [];
+    pc.onicecandidate = function (e) { if (e.candidate) cands.push(e.candidate.candidate); };
+    pc.createDataChannel('t');
+    await pc.setLocalDescription(await pc.createOffer());
+    await sleep(1500);
+    pc.close();
+    return cands;
+  }
+
+  async function mediaTest() {
+    var out = {};
+    if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) {
+      out.error = 'tanpa mediaDevices';
+      return out;
+    }
+    try {
+      var devices = await navigator.mediaDevices.enumerateDevices();
+      out.devices = devices.map(function (d) { return d.kind + ':' + d.label + ':' + d.deviceId.slice(0, 12); }).join(' | ');
+    } catch (e) { out.devices = 'error ' + e.name; }
+
+    try {
+      var stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+      var track = stream.getVideoTracks()[0];
+      out.trackLabel = track ? track.label : '(none)';
+      out.trackSettings = track ? JSON.stringify(track.getSettings()) : '(none)';
+      var v = document.createElement('video');
+      v.muted = true; v.playsInline = true; v.srcObject = stream;
+      document.body.appendChild(v);
+      await v.play().catch(function () {});
+      await sleep(800);
+      out.frameSize = v.videoWidth + 'x' + v.videoHeight;
+      out.frameCount = stream.getVideoTracks().length;
+      stream.getTracks().forEach(function (t) { t.stop(); });
+      v.remove();
+    } catch (e) {
+      out.videoError = e.name + ': ' + e.message;
+    }
+    try {
+      var s2 = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+      out.audioTracks = s2.getAudioTracks().length;
+      s2.getTracks().forEach(function (t) { t.stop(); });
+    } catch (e) { out.audioTracks = 'error ' + e.name; }
+    return out;
+  }
+
+  async function blockerTest() {
+    var id = 'fake-blocker-' + Date.now();
+    var box = document.createElement('div');
+    box.id = id;
+    box.style.cssText = 'position:fixed;inset:0;z-index:2147483640;background:rgba(0,0,0,.85);' +
+      'color:#fff;display:flex;align-items:center;justify-content:center;font:700 20px system-ui';
+    box.textContent = 'Face not detected — show your face to continue';
+    document.body.appendChild(box);
+    await sleep(1800);
+    var hidden = getComputedStyle(box).display === 'none';
+    if (!hidden) box.remove();
+    return { hidden: hidden, killed: window.__OME ? window.__OME.state.killed : -1 };
+  }
+
+  window.__report = async function () {
+    rows = [];
+    var id = window.__OME_IDENTITY__;
+    if (!window.__OME) { rows.push('FAIL  spoofer tidak aktif (window.__OME kosong)'); return rows.join('\n'); }
+
+    // --- navigator / screen / tz ---
+    chk('navigator.userAgent', navigator.userAgent, id.ua);
+    chk('navigator.platform', navigator.platform, id.platform);
+    chk('navigator.vendor', navigator.vendor, id.vendor);
+    chk('hardwareConcurrency', navigator.hardwareConcurrency, id.hardware_concurrency);
+    chk('deviceMemory', navigator.deviceMemory, id.device_memory);
+    chk('languages', (navigator.languages || []).join(','), id.languages.join(','));
+    chk('navigator.webdriver', navigator.webdriver, false);
+    chk('plugins.length', navigator.plugins.length, 5);
+    chk('screen.width', screen.width, id.screen_w);
+    chk('screen.height', screen.height, id.screen_h);
+    chk('screen.colorDepth', screen.colorDepth, id.color_depth);
+    chk('devicePixelRatio', window.devicePixelRatio, id.pixel_ratio);
+    chk('Intl timeZone', Intl.DateTimeFormat().resolvedOptions().timeZone, id.timezone);
+    chk('getTimezoneOffset', new Date().getTimezoneOffset(), id.tz_offset_min);
+    chk('document.hidden', document.hidden, false);
+    chk('userAgentData.brands[0]', navigator.userAgentData ? navigator.userAgentData.brands[0].brand : 'n/a', 'Chromium');
+
+    // --- WebGL ---
+    var c = document.createElement('canvas');
+    var gl = c.getContext('webgl');
+    if (gl) {
+      var dbg = gl.getExtension('WEBGL_debug_renderer_info');
+      chk('WebGL vendor', dbg ? gl.getParameter(dbg.UNMASKED_VENDOR_WEBGL) : gl.getParameter(gl.VENDOR), id.gpu_vendor);
+      chk('WebGL renderer', dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER), id.gpu_renderer);
+    } else {
+      info('WebGL', 'tidak tersedia di environment uji');
+    }
+
+    // --- canvas noise: stabil + berbeda saat dimatikan ---
+    var h1 = canvasHash();
+    var h2 = canvasHash();
+    chk('canvas hash stabil', h1 === h2, true);
+    window.__OME.setFlag('canvasNoise', false);
+    var h3 = canvasHash();
+    window.__OME.setFlag('canvasNoise', true);
+    chk('canvas noise berpengaruh', h3 !== h1, true);
+    info('canvas hash (noise ON)', h1);
+
+    // --- audio noise ---
+    var a1 = await window.__OME.audioHash();
+    var a2 = await window.__OME.audioHash();
+    chk('audio hash stabil', a1 === a2, true);
+    window.__OME.setFlag('audioNoise', false);
+    var a3 = await window.__OME.audioHash();
+    window.__OME.setFlag('audioNoise', true);
+    chk('audio noise berpengaruh', a3 !== a1, true);
+    info('audio hash (noise ON)', a1);
+
+    // --- rect jitter: nilai dalam toleransi, konsisten antar panggilan ---
+    var rt = rectTest();
+    chk('rect x konsisten antar panggilan', rt.a === rt.b, true);
+    chk('rect x dalam toleransi 10±0.1', Math.abs(rt.a - 10) <= 0.1, true);
+    chk('rect width utuh', rt.w, 100);
+
+    // --- WebRTC ---
+    var cands = await iceTest();
+    var joined = cands.join(' ');
+    var leaks = /(192\.168\.|(^|[^0-9])10\.[0-9]|172\.(1[6-9]|2[0-9]|3[01])\.)/.test(joined);
+    chk('tidak ada IP privat bocor di ICE', leaks, false);
+    info('contoh candidate', cands[0] || '(tidak ada candidate)');
+
+    // --- media / kamera virtual ---
+    var media = await mediaTest();
+    chk('label track = label identitas', media.trackLabel, id.cam_label);
+    chk('deviceId track = cam_id', media.trackSettings && media.trackSettings.indexOf(id.cam_id) >= 0, true);
+    var dims = (media.frameSize || '0x0').split('x');
+    chk('kamera virtual mengirim frame', (+dims[0] > 0 && +dims[1] > 0), true);
+    info('enumerateDevices', media.devices);
+    info('track settings', media.trackSettings);
+    chk('mikrofon tetap diperoleh', media.audioTracks, 1);
+
+    // --- blocker ---
+    var blk = await blockerTest();
+    chk('overlay peringatan disembunyikan', blk.hidden, true);
+    info('overlay diblok total', blk.killed);
+
+    // --- laporan snapshot ---
+    var snap = window.__OME.snapshot();
+    info('snapshot.ua', snap.ua);
+    info('snapshot.gpu', snap.gpu);
+    info('snapshot.vcam', JSON.stringify(snap.vcam));
+
+    var pass = rows.filter(function (r) { return r.indexOf('PASS') === 0; }).length;
+    var fail = rows.filter(function (r) { return r.indexOf('FAIL') === 0; }).length;
+    rows.unshift(fail === 0 ? ('RINGKASAN: ' + pass + ' PASS, 0 FAIL') : ('RINGKASAN: ' + pass + ' PASS, ' + fail + ' FAIL'));
+    return rows.join('\n');
+  };
+
+  window.__report().then(function (text) {
+    document.getElementById('out').textContent = text;
+  }).catch(function (e) {
+    document.getElementById('out').textContent = 'ERROR: ' + (e && e.stack || e);
+  });
+})();
+</script>
+</body>
+</html>

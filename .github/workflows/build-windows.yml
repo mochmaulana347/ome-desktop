@@ -8,6 +8,15 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Uji spoofer & panel (Edge headless, non-blocking)
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          node tools/fp-test.mjs
+          node tools/fp-test.mjs tools/ui-selftest.html
       - uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: stable-x86_64-pc-windows-msvc
