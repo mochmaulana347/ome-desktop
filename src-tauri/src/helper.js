@@ -8,7 +8,7 @@
   var state = {
     nextCount: 0,
     startedAt: Date.now(),
-    dark: true,
+    dark: false, safeMode: false,
     barVisible: true,
     alwaysOnTop: false,
     volume: 1, blur: false, bright: 100, chatStartedAt: null, remindMin: 0, reminded: false, hemat: false, zoom: 1, panX: 0, panY: 0, stats: null, transcript: false, sensor: true, revealed: false, bgMode: 'blur'
@@ -76,6 +76,10 @@
         }
       } catch (e) {}
       return origGUM(constraints).then(function (stream) {
+        // Hanya proses stream bila fitur visual kamera benar-benar aktif.
+        // Membungkus kamera ke canvas secara default bisa membuat preview
+        // sendiri hitam di WebView2 bila draw/captureStream bermasalah.
+        if (!state.blur && state.zoom === 1 && state.bright === 100) return stream;
         try { return processStream(stream); } catch (e) { return stream; }
       });
     };
@@ -489,6 +493,7 @@
       '<button id="oh-transcript" title="Transkrip omongan jadi teks lokal (bila didukung)">📜 Transkrip</button>' +
       '<button id="oh-cache" title="Bersihkan cache saja, tetap login">🧹 Cache</button>' +
       '<button id="oh-reset" title="Reset sesi: hapus cookie/cache/data situs lalu muat ulang">♻️ Reset Sesi</button>' +
+      '<button id="oh-safe" title="Mode aman: matikan semua injeksi visual bila layar hitam">🆘 Mode Aman</button>' +
       '<span id="oh-stats" style="color:#b8b8d0;font-size:12px"></span>' +
       '<button id="oh-hide" title="Sembunyikan toolbar (F9 tampil lagi)">✕</button>';
     bar.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:2147483647;display:flex;gap:8px;align-items:center;' +
@@ -573,6 +578,7 @@
     };
     document.getElementById('oh-zoom').oninput = function (e) { state.zoom = e.target.value / 100; };
     document.getElementById('oh-transcript').onclick = toggleTranscript;
+    document.getElementById('oh-safe').onclick = function(){ setSafeMode(!state.safeMode); };
     markToggle('oh-sensor', true);
     updateStats();
   }
@@ -596,30 +602,58 @@
   // aplikasi video chat di #app. Di WebView2 bagian landing itu yang
   // terlihat dominan sehingga terasa "dianggap mobile". Paksa tampilan
   // hanya aplikasi: sembunyikan landing, #app layar penuh.
+  function appReady() {
+    var app = document.getElementById('app');
+    return !!(app && (app.querySelector('video') || app.children.length > 0));
+  }
   function appOnly() {
     if (!/ome\.tv$/.test(location.hostname)) return;
+    if (state.safeMode) return;
+    // Jangan sentuh apa pun sebelum aplikasi video chat benar-benar
+    // ter-render di #app (diisi JS dari cdn.ome.tv). Menyembunyikan
+    // landing + memaksa layout sebelum app siap membuat layar hitam:
+    // #app masih kosong, latar gelap, tidak ada yang tampil.
+    if (!appReady()) return;
     var st = document.getElementById('oh-app-only');
     if (!st) {
       st = document.createElement('style'); st.id = 'oh-app-only';
+      // Hanya sembunyikan landing promosi. Layout #app TIDAK diubah
+      // (tidak position:fixed/inset) supaya layout internal OmeTV utuh;
+      // cukup beri ruang di atas untuk toolbar helper.
       st.textContent = '#page-wrap,#qr-code-popup{display:none!important}' +
-        'html,body{height:100%!important;overflow:hidden!important;margin:0!important}' +
-        '#app{position:fixed!important;inset:36px 0 0 0!important;height:auto!important;width:100%!important}';
+        'body{padding-top:44px!important}';
       document.documentElement.appendChild(st);
     }
-    if (window.scrollY) window.scrollTo(0, 0);
+  }
+  function setSafeMode(on) {
+    state.safeMode = on;
+    ['oh-app-only','ome-helper-dark'].forEach(function(id){
+      var el=document.getElementById(id); if(el) el.remove();
+    });
+    document.querySelectorAll('[data-ome-sensor]').forEach(function(v){ v.style.filter=''; });
+    document.querySelectorAll('[data-ome-helper-hidden]').forEach(function(el){
+      el.style.removeProperty('display'); el.removeAttribute('data-ome-helper-hidden');
+    });
+    if (on) toast('Mode aman ON: semua injeksi visual mati, tampilan asli OmeTV');
+    else { appOnly(); toast('Mode aman OFF'); }
+    markToggle('oh-safe', on);
   }
   function boot() {
-    appOnly();
     buildBar();
-    applyDark();
+    appOnly();
     hideWarningOverlays(document);
+    var obsTimer = 0;
     var obs = new MutationObserver(function () {
-      hideWarningOverlays(document); appOnly();
-      if (!document.getElementById('ome-helper-bar')) buildBar();
+      // Debounce: memindai seluruh DOM tiap mutasi bisa membebani render app.
+      clearTimeout(obsTimer);
+      obsTimer = setTimeout(function () {
+        if (!state.safeMode) { hideWarningOverlays(document); appOnly(); }
+        if (!document.getElementById('ome-helper-bar')) buildBar();
+      }, 400);
     });
     obs.observe(document.documentElement, { childList: true, subtree: true });
     setInterval(function () {
-      updateStats(); applyVolume(); pollStats(); applySensor();
+      updateStats(); applyVolume(); pollStats(); if (!state.safeMode) { applySensor(); appOnly(); }
       if (state.remindMin && state.chatStartedAt && !state.reminded &&
           Date.now() - state.chatStartedAt >= state.remindMin * 60000) {
         state.reminded = true; beep();

@@ -73,3 +73,6 @@ menyembunyikan landing dan menampilkan #app layar penuh, membuka
 https://ome.tv/#app langsung. Bukan deteksi mobile server: UA desktop,
 client hints desktop maupun mobile, dan tanpa UA semua mendapat HTTP 200
 dari ome.tv (terverifikasi curl 2026-12-12).
+
+## v1.5.0 — perbaikan layar hitam
+Penyebab: injeksi lama menyembunyikan landing dan memaksa layout `#app` sebelum aplikasi video chat OmeTV selesai ter-render (diisi JS dari cdn.ome.tv), ditambah latar gelap default, sehingga layar tampak hitam kosong. Sekarang injeksi menunggu `#app` berisi video/elemen, hanya menyembunyikan landing tanpa mengubah layout aplikasi, mode gelap paksa mati secara default, kamera tidak dibungkus canvas kecuali blur/zoom/terang aktif, dan ada tombol **🆘 Mode Aman** di toolbar untuk mematikan semua injeksi visual bila layar hitam.
