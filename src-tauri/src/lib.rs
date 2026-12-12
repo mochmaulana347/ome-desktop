@@ -22,7 +22,7 @@ fn reset_session(window: tauri::WebviewWindow) -> Result<(), String> {
     window
         .clear_all_browsing_data()
         .map_err(|e| format!("Gagal reset sesi: {e}"))?;
-    let url: tauri::Url = "https://ome.tv/".parse().expect("URL ome.tv valid");
+    let url: tauri::Url = "https://ome.tv/#app".parse().expect("URL ome.tv valid");
     window
         .navigate(url)
         .map_err(|e| format!("Gagal memuat ulang: {e}"))
@@ -52,7 +52,7 @@ pub fn run() {
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![set_always_on_top, save_screenshot, reset_session, minimize_window])
         .setup(|app| {
-            let url: tauri::Url = "https://ome.tv/".parse().expect("URL ome.tv valid");
+            let url: tauri::Url = "https://ome.tv/#app".parse().expect("URL ome.tv valid");
             WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
                 .title("Ome Helper")
                 .inner_size(1280.0, 820.0)

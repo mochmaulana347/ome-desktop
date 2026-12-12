@@ -65,3 +65,11 @@ Build resmi dibuat otomatis lewat GitHub Actions (`.github/workflows/build-windo
 
 ## v1.3.0 — paket final terkunci
 Fitur final: UA desktop (anti landing mobile), 🐌 mode hemat, 📶 statistik koneksi, 📝 tandai/catatan lawan bicara lokal, 🌫️ blur latar + 🎭 latar panggung virtual sederhana (Kampung/Warung/Pos Ronda digambar prosedural; tanpa segmentasi ML, orang di elips tengah tetap tajam), ♻️ reset sesi + 🧹 cache, 🛡️ sensor otomatis video lawan (blur sampai user klik video untuk menampilkan, reset tiap Next), plus pendukung: terang wajah, zoom, filter negara, panik, shortcut mute/kamera, pengingat, peredam bising, transkrip bila Web Speech API ada. Helper pajangan penduplikasi tombol bawaan (gelap/always-on-top/info perangkat/foto) dibuang dari toolbar.
+
+## v1.4.0 — perbaikan landing page
+OmeTV desktop memang menyajikan halaman landing promosi install aplikasi
+mobile (#page-wrap) bersama aplikasi video chat (#app). Versi ini
+menyembunyikan landing dan menampilkan #app layar penuh, membuka
+https://ome.tv/#app langsung. Bukan deteksi mobile server: UA desktop,
+client hints desktop maupun mobile, dan tanpa UA semua mendapat HTTP 200
+dari ome.tv (terverifikasi curl 2026-12-12).

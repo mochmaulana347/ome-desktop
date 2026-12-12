@@ -591,12 +591,30 @@
     }
   }, true);
 
+  // Akar masalah landing: ome.tv desktop memang menyajikan halaman
+  // landing (#page-wrap: promosi install aplikasi mobile, FAQ, dll) dengan
+  // aplikasi video chat di #app. Di WebView2 bagian landing itu yang
+  // terlihat dominan sehingga terasa "dianggap mobile". Paksa tampilan
+  // hanya aplikasi: sembunyikan landing, #app layar penuh.
+  function appOnly() {
+    if (!/ome\.tv$/.test(location.hostname)) return;
+    var st = document.getElementById('oh-app-only');
+    if (!st) {
+      st = document.createElement('style'); st.id = 'oh-app-only';
+      st.textContent = '#page-wrap,#qr-code-popup{display:none!important}' +
+        'html,body{height:100%!important;overflow:hidden!important;margin:0!important}' +
+        '#app{position:fixed!important;inset:36px 0 0 0!important;height:auto!important;width:100%!important}';
+      document.documentElement.appendChild(st);
+    }
+    if (window.scrollY) window.scrollTo(0, 0);
+  }
   function boot() {
+    appOnly();
     buildBar();
     applyDark();
     hideWarningOverlays(document);
     var obs = new MutationObserver(function () {
-      hideWarningOverlays(document);
+      hideWarningOverlays(document); appOnly();
       if (!document.getElementById('ome-helper-bar')) buildBar();
     });
     obs.observe(document.documentElement, { childList: true, subtree: true });
