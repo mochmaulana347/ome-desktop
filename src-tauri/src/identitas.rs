@@ -3,7 +3,7 @@
 // Setiap identitas = satu kombinasi UA / GPU / resolusi / timezone / seed
 // canvas / device id kamera-mikrofon. Dipakai oleh spoofer.js di sisi halaman
 // supaya yang dilihat ome.tv bukan mesin asli, dan oleh lib.rs untuk UA,
-// folder profil WebView2, serta proxy.
+// folder profil WebView2.
 //
 // Tidak memakai crate tambahan: PRNG xorshift64* sendiri, cukup acak untuk
 // kebutuhan rotasi sidik jari.
@@ -184,7 +184,6 @@ pub struct Identity {
     pub do_not_track: Option<String>,
     pub brand_version: String,
     pub platform_version: String,
-    pub proxy: String,
 }
 
 impl Default for Identity {
@@ -244,7 +243,6 @@ pub fn generate(rng: &mut Rng, rotate_count: u32) -> Identity {
         do_not_track: None,
         brand_version: ver.to_string(),
         platform_version: platform_version.to_string(),
-        proxy: String::new(),
     }
 }
 
@@ -267,7 +265,6 @@ pub struct Settings {
     pub vcam_always: bool,
     pub start_safe: bool,
     pub devtools: bool,
-    pub proxy_pool: Vec<String>,
     pub auto_greet: String,
     pub autoskip_countries: String,
     pub autoskip_block: String,
@@ -290,7 +287,6 @@ impl Default for Settings {
             vcam_always: true,
             start_safe: false,
             devtools: false,
-            proxy_pool: Vec::new(),
             auto_greet: String::new(),
             autoskip_countries: String::new(),
             autoskip_block: String::new(),

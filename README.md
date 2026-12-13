@@ -1,8 +1,8 @@
-# Ome Helper v2.0.0
+# Ome Helper v2.0.1
 
 Wrapper desktop **ome.tv** (Tauri v2 + Rust + WebView2) dengan lapisan *cheat layer*:
-spoofer sidik jari perangkat, kamera virtual, pembunuh overlay peringatan, proxy
-rotasi, dan panel helper. Ini **bukan aplikasi resmi OmeTV** dan tidak berafiliasi
+spoofer sidik jari perangkat, kamera virtual, pembunuh overlay peringatan,
+dan panel helper. Ini **bukan aplikasi resmi OmeTV** dan tidak berafiliasi
 dengan mereka.
 
 Isi repo:
@@ -26,7 +26,6 @@ ketiganya:
 | --- | --- | --- |
 | Cookie / localStorage / IndexedDB | satu profil WebView2 | **profil WebView2 per identitas** (`profiles/p-<id>`), jadi "Identitas Baru" = perangkat baru bagi situs |
 | Sidik jari browser | satu nilai statis | **rotasi**: UA + client hints, platform, core, RAM, bahasa, timezone+offset, layar+dpr, WebGL vendor/renderer, noise canvas, noise audio, jitter rect, plugin PDF, label/deviceId kamera-mikrofon |
-| IP keluar | IP rumah | **proxy per identitas** (`socks5://` atau `http://`) + daftar proxy untuk rotasi manual |
 | Kebocoran IP LAN via WebRTC | host candidate berisi IP LAN asli | ICE candidate & SDP di-scrub jadi mDNS/fake IP + flag `--force-webrtc-ip-handling-policy=disable_non_proxied_udp` |
 
 Tombol di tab **🛡️ Anti-Ban**:
@@ -37,14 +36,14 @@ Tombol di tab **🛡️ Anti-Ban**:
 - **🆕 Identitas Baru** — id baru → folder profil WebView2 baru → aplikasi restart.
   Ini yang paling bersih: cookie, storage, service worker, dan sidik jari semuanya baru.
 - **🧹 Wipe Data** — hapus data situs saja.
-- **🌐 Set Proxy / 🔄 Proxy Berikutnya / 🔌 Cek IP Keluar** — proxy masuk ke `identity.json`
+- **🔌 Cek IP Keluar** — hanya informasi: menampilkan IP yang dipakai sekarang.
   dan dipakai saat window dibuat ulang (restart). "Cek IP Keluar" memanggil `api.ipify.org`
   supaya kelihatan IP yang dipakai sekarang.
 
 Semua nilai disimpan di:
 
 ```
-%APPDATA%\id.omehelper.app\identity.json    sidik jari aktif (UA, GPU, seed, proxy, ...)
+%APPDATA%\id.omehelper.app\identity.json    sidik jari aktif (UA, GPU, seed, deviceId, ...)
 %APPDATA%\id.omehelper.app\settings.json    toggle panel (dipakai saat window dibuat)
 %APPDATA%\id.omehelper.app\profiles\p-<id>\ profil WebView2 per identitas
 ```
@@ -147,16 +146,18 @@ installer MSI/NSIS setiap push ke `main` (artefak `OmeHelper-windows`).
   data yang dikirim klien. Kalau mereka memutuskan berdasarkan isi video/kebiasaan
   sesi, itu tetap terjadi.
 - Kalau sidik jari baru tetap "dikenali", urutan yang masuk akal dicoba:
-  Rotasi Live → Rotasi + Reload → Identitas Baru → ganti IP (proxy).
-- Proxy `socks5` tanpa autentikasi paling mulus di WebView2; `http://user:pass@host`
+  Rotasi Live → Rotasi + Reload → Identitas Baru.
   kadang memunculkan dialog autentikasi bawaan Edge.
 - Panel helper hidup di halaman, jadi ikut hilang kalau ome.tv melakukan reload
   penuh — skrip diinjeksi ulang otomatis saat navigasi.
 
 ## Riwayat versi
 
+- **v2.0.1** — fitur proxy/rotasi IP dibuang (tidak dipakai). Spoofer, kamera virtual,
+  pembunuh overlay, dan panel helper tetap utuh.
+
 - **v2.0.0** — spoofer identitas (navigator/screen/WebGL/canvas/audio/timezone/rects/WebRTC),
-  profil WebView2 per identitas, proxy + rotasi, kamera virtual (avatar/gambar/video/beku)
+  profil WebView2 per identitas, kamera virtual (avatar/gambar/video/beku)
   dengan fallback anti "kamera mati", pembunuh overlay + auto-dismiss + anti-AFK,
   panel 5 tab, ubah suara, boost volume, auto-next berbasis aturan, self-test CDP.
 - **v1.5.0** — perbaikan layar hitam: injeksi aman menunggu app siap + Mode Aman.

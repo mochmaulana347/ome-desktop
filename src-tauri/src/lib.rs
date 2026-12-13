@@ -1,4 +1,4 @@
-mod identitas;
+﻿mod identitas;
 
 use base64::{engine::general_purpose::STANDARD, Engine};
 use identitas::{Identity, Rng, Settings};
@@ -35,7 +35,7 @@ fn build_window(
         "--no-default-browser-check".into(),
     ];
     if settings.webrtc_leak_block {
-        // Cegah ICE host candidate keluar sebagai IP LAN asli saat pakai proxy.
+        // Cegah ICE host candidate keluar sebagai IP LAN asli.
         args.push("--force-webrtc-ip-handling-policy=disable_non_proxied_udp".into());
     }
     if settings.devtools {
@@ -49,7 +49,7 @@ fn build_window(
         serde_json::to_string(settings).unwrap_or_else(|_| "{}".into())
     );
 
-    let mut builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
+    let builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
         .title("Ome Helper")
         .inner_size(1280.0, 820.0)
         .min_inner_size(900.0, 600.0)
@@ -62,14 +62,6 @@ fn build_window(
         .initialization_script(boot)
         .initialization_script(include_str!("spoofer.js"))
         .initialization_script(include_str!("helper.js"));
-
-    let proxy = identity.proxy.trim();
-    if !proxy.is_empty() {
-        match proxy.parse::<tauri::Url>() {
-            Ok(parsed) => builder = builder.proxy_url(parsed),
-            Err(e) => eprintln!("proxy tidak valid ({proxy}): {e}"),
-        }
-    }
 
     builder.build()?;
     Ok(())
@@ -153,7 +145,6 @@ fn rotate_fingerprint(
 ) -> Result<Identity, String> {
     let prev = state.identity.lock().unwrap().clone();
     let mut next = identitas::generate(&mut Rng::new(identitas::seed_now()), prev.rotate_count + 1);
-    next.proxy = prev.proxy.clone();
     if !full {
         // sidik jari baru, tapi profil/cookie tetap milik identitas yang sama.
         next.id = prev.id.clone();
@@ -179,7 +170,6 @@ fn new_identity(
 ) -> Result<Identity, String> {
     let prev = state.identity.lock().unwrap().clone();
     let mut next = identitas::generate(&mut Rng::new(identitas::seed_now()), prev.rotate_count + 1);
-    next.proxy = prev.proxy.clone();
     identitas::save_identity(&app, &next)?;
     *state.identity.lock().unwrap() = next.clone();
     if let Err(e) = window.clear_all_browsing_data() {
@@ -195,7 +185,7 @@ fn new_identity(
     Ok(next)
 }
 
-/// Ubah sebagian identitas (mis. proxy, UA, timezone) tanpa regenerate semua.
+/// Ubah sebagian identitas (mis. UA, timezone) tanpa regenerate semua.
 #[tauri::command]
 fn identity_patch(
     app: tauri::AppHandle,
@@ -216,60 +206,6 @@ fn identity_patch(
     identitas::save_identity(&app, &next)?;
     *state.identity.lock().unwrap() = next.clone();
     Ok(next)
-}
-
-#[tauri::command]
-fn set_proxy(
-    app: tauri::AppHandle,
-    state: tauri::State<'_, AppState>,
-    proxy: String,
-) -> Result<Identity, String> {
-    let mut current = state.identity.lock().unwrap().clone();
-    let trimmed = proxy.trim().to_string();
-    if !trimmed.is_empty() {
-        let parsed = trimmed
-            .parse::<tauri::Url>()
-            .map_err(|e| format!("proxy tidak valid: {e}"))?;
-        let scheme = parsed.scheme();
-        if scheme != "http" && scheme != "socks5" && scheme != "https" {
-            return Err("skema proxy harus http:// atau socks5://".into());
-        }
-    }
-    current.proxy = trimmed;
-    identitas::save_identity(&app, &current)?;
-    *state.identity.lock().unwrap() = current.clone();
-    Ok(current)
-}
-
-/// Proxy berikutnya dari daftar proxy_pool (rotasi IP manual).
-#[tauri::command]
-fn proxy_rotate(
-    app: tauri::AppHandle,
-    state: tauri::State<'_, AppState>,
-) -> Result<Identity, String> {
-    let settings = state.settings.lock().unwrap().clone();
-    let pool: Vec<String> = settings
-        .proxy_pool
-        .iter()
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
-        .collect();
-    if pool.is_empty() {
-        return Err("Daftar proxy masih kosong — isi di menu Anti-Ban dulu".into());
-    }
-    let mut current = state.identity.lock().unwrap().clone();
-    let next_index = if current.proxy.is_empty() {
-        0
-    } else {
-        match pool.iter().position(|p| p == &current.proxy) {
-            Some(i) => (i + 1) % pool.len(),
-            None => 0,
-        }
-    };
-    current.proxy = pool[next_index].clone();
-    identitas::save_identity(&app, &current)?;
-    *state.identity.lock().unwrap() = current.clone();
-    Ok(current)
 }
 
 #[tauri::command]
@@ -294,7 +230,6 @@ fn runtime_info(app: tauri::AppHandle, state: tauri::State<'_, AppState>) -> ser
         "profile_dir": identitas::profile_dir(&app, &identity.id).to_string_lossy(),
         "identity_id": identity.id,
         "rotate_count": identity.rotate_count,
-        "proxy": identity.proxy,
         "webrtc_leak_block": settings.webrtc_leak_block,
         "devtools": settings.devtools,
         "vcam_mode": settings.vcam_mode,
@@ -316,8 +251,6 @@ pub fn run() {
             rotate_fingerprint,
             new_identity,
             identity_patch,
-            set_proxy,
-            proxy_rotate,
             wipe_data,
             restart_app,
             runtime_info

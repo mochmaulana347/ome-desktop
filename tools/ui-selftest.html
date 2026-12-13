@@ -33,13 +33,12 @@ window.__OME_IDENTITY__ = {
   webrtc_mode: 'mdns', fake_local_ip: '192.168.44.77',
   cam_label: 'HD Webcam C920', mic_label: 'Microphone (Realtek(R) Audio)',
   cam_id: 'ZmFrZUNhbUlkQ2FtOTk5OTk5OTk5OTk5', mic_id: 'ZmFrZU1pY0lkTWlrOTk5OTk5OTk5OTk5',
-  do_not_track: null, brand_version: '133.0.0.0', platform_version: '15.0.0', proxy: ''
+  do_not_track: null, brand_version: '133.0.0.0', platform_version: '15.0.0'
 };
 window.__OME_SETTINGS__ = {
   webrtc_leak_block: true, canvas_noise: true, audio_noise: true, tz_spoof: true, rect_jitter_on: true,
   hide_tauri: true, kill_overlays: true, auto_dismiss: true, hide_promo: true, keep_alive: true,
-  vcam_mode: 'real', vcam_always: true, start_safe: false, devtools: false,
-  proxy_pool: ['socks5://127.0.0.1:1080'], auto_greet: 'hai', autoskip_countries: '', autoskip_block: ''
+  vcam_mode: 'real', vcam_always: true, start_safe: false, devtools: false, auto_greet: 'hai', autoskip_countries: '', autoskip_block: ''
 };
 </script>
 <script src="../src-tauri/src/spoofer.js"></script>
@@ -83,13 +82,12 @@ window.__OME_SETTINGS__ = {
     // kontrol penting
     var ids = ['oh-c-webrtc', 'oh-c-canvas', 'oh-c-audio', 'oh-c-tz', 'oh-c-rect', 'oh-c-tauri',
       'oh-c-kill', 'oh-c-dismiss', 'oh-c-promo', 'oh-c-keepalive', 'oh-c-vcam-always',
-      'oh-vcam-mode', 'oh-vcam-size', 'oh-proxy-pool', 'oh-voice', 'oh-boost', 'oh-autoskip-wl',
+      'oh-vcam-mode', 'oh-vcam-size', 'oh-voice', 'oh-boost', 'oh-autoskip-wl',
       'oh-autoskip-bl', 'oh-greet', 'oh-fp-summary', 'oh-fp-live'];
     var missing = ids.filter(function (id) { return !$(id); });
     chk('semua kontrol panel ada', missing.length === 0, missing.join(',') || 'lengkap');
 
     chk('toggle kill_overlays mengikuti settings', $('oh-c-kill').checked === true);
-    chk('daftar proxy terisi dari settings', $('oh-proxy-pool').value.indexOf('socks5') >= 0);
     chk('pesan pembuka terisi', $('oh-greet').value === 'hai');
     chk('ringkasan sidik jari terisi', ($('oh-fp-summary').textContent || '').indexOf('ID') === 0, ($('oh-fp-summary').textContent || '').slice(0, 42).replace(/\n/g, ' / '));
 

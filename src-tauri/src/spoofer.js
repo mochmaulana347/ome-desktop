@@ -1325,7 +1325,6 @@
       dismissed: state.dismissed,
       identityId: ID.id || '',
       rotateCount: ID.rotate_count || 0,
-      proxy: ID.proxy || ''
     };
   }
 

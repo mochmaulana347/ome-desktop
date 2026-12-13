@@ -3,7 +3,7 @@
  * Panel helper + cheat layer untuk ome.tv.
  *
  * Isi panel (tombol ☰ Menu):
- *   🛡️ Anti-Ban   — sidik jari, rotasi identitas, identitas baru, proxy
+ *   🛡️ Anti-Ban   — sidik jari, rotasi identitas, identitas baru
  *   🎥 Kamera     — kamera virtual (avatar/gambar/video/beku), ukuran, pratinjau
  *   🚫 Blocker    — matikan overlay "wajah tidak terdeteksi", auto-dismiss
  *   🧰 Helper     — ubah suara, boost volume, auto-next, auto-greet, TTS
@@ -43,7 +43,6 @@
     vcam_always: true,
     start_safe: false,
     devtools: false,
-    proxy_pool: [],
     auto_greet: '',
     autoskip_countries: '',
     autoskip_block: ''
@@ -819,8 +818,7 @@
       'Layar     : ' + s.screen + ' · avail ' + s.avail + ' · dpr ' + s.dpr,
       'GPU       : ' + s.gpu,
       'Canvas    : ' + s.canvas,
-      'WebDriver : ' + s.webdriver + ' · plugin ' + s.plugins + ' · __TAURI__ ' + (s.tauriHidden ? 'tersembunyi' : 'TERLIHAT'),
-      'Proxy     : ' + (s.proxy || '(langsung)')
+      'WebDriver : ' + s.webdriver + ' · plugin ' + s.plugins + ' · __TAURI__ ' + (s.tauriHidden ? 'tersembunyi' : 'TERLIHAT')
     ].join('\n');
   }
 
@@ -1010,14 +1008,10 @@
           '<button id="oh-newid" class="oh-danger">🆕 Identitas Baru</button>' +
           '<button id="oh-wipe">🧹 Wipe Data</button>' +
         '</div>' +
-        '<div class="oh-title">Proxy (rotasi IP)</div>' +
+        '<div class="oh-title">Jaringan</div>' +
         '<div class="oh-btns">' +
-          '<button id="oh-proxy">🌐 Set Proxy</button>' +
-          '<button id="oh-proxy-rot">🔄 Proxy Berikutnya</button>' +
           '<button id="oh-ip">🔌 Cek IP Keluar</button>' +
         '</div>' +
-        '<textarea id="oh-proxy-pool" class="oh-area" rows="3" placeholder="Daftar proxy (satu per baris), mis.\nsocks5://127.0.0.1:1080\nhttp://user:pass@1.2.3.4:8080"></textarea>' +
-        '<div class="oh-btns"><button id="oh-pool-save">💾 Simpan Daftar Proxy</button></div>' +
         '<div class="oh-title">Lapisan anti-deteksi</div>' +
         toggleRow('oh-c-webrtc', 'WebRTC anti-bocor IP (perlu restart)') +
         toggleRow('oh-c-canvas', 'Noise canvas (hash beda tiap identitas)') +
@@ -1208,21 +1202,6 @@
         setTimeout(function () { location.reload(); }, 700);
       }).catch(function (e) { toast('Gagal: ' + e); });
     };
-    $('oh-proxy').onclick = function () {
-      var current = (OME && OME.identity && OME.identity.proxy) || '';
-      var input = prompt('Proxy (kosongkan untuk langsung):\ncontoh: socks5://127.0.0.1:1080 atau http://user:pass@host:8080', current);
-      if (input === null) return;
-      bridge('set_proxy', { proxy: input }).then(function (id) {
-        toast(id.proxy ? ('Proxy diset: ' + id.proxy + ' — perlu restart') : 'Proxy dilepas');
-        if (confirm('Proxy aktif setelah restart. Restart sekarang?')) bridge('restart_app').catch(function () {});
-      }).catch(function (e) { toast('Proxy ditolak: ' + e); });
-    };
-    $('oh-proxy-rot').onclick = function () {
-      bridge('proxy_rotate').then(function (id) {
-        toast('Proxy berikutnya: ' + id.proxy);
-        if (confirm('Aktif setelah restart. Restart sekarang?')) bridge('restart_app').catch(function () {});
-      }).catch(function (e) { toast(String(e)); });
-    };
     $('oh-ip').onclick = function () {
       toast('Mengecek IP keluar…');
       fetch('https://api.ipify.org?format=json', { cache: 'no-store' })
@@ -1232,17 +1211,8 @@
           var pre = $('oh-fp-live');
           if (pre) pre.textContent += '\nIP keluar : ' + j.ip;
         })
-        .catch(function () { toast('Gagal cek IP (offline / proxy bermasalah)'); });
+        .catch(function () { toast('Gagal cek IP (offline)'); });
     };
-    var pool = $('oh-proxy-pool');
-    if (pool) {
-      pool.value = (S.proxy_pool || []).join('\n');
-      $('oh-pool-save').onclick = function () {
-        S.proxy_pool = pool.value.split(/\n+/).map(function (s) { return s.trim(); }).filter(Boolean);
-        persist();
-        toast('Daftar proxy disimpan (' + S.proxy_pool.length + ')');
-      };
-    }
 
     // ---- Kamera ----
     var modeSel = $('oh-vcam-mode');

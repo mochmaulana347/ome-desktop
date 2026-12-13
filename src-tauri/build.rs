@@ -12,8 +12,6 @@ fn main() {
                 "rotate_fingerprint",
                 "new_identity",
                 "identity_patch",
-                "set_proxy",
-                "proxy_rotate",
                 "wipe_data",
                 "restart_app",
                 "runtime_info",
