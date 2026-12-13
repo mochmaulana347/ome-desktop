@@ -1,6 +1,6 @@
 [package]
 name = "ome-helper"
-version = "2.0.1"
+version = "2.0.2"
 description = "Ome Helper — wrapper desktop ome.tv dengan spoofer identitas, kamera virtual, dan panel helper"
 edition = "2021"
 
@@ -20,6 +20,7 @@ tauri = { version = "2", features = [] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 base64 = "0.22"
+tauri-plugin-single-instance = "2"
 
 [profile.release]
 opt-level = 3

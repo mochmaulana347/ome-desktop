@@ -1,4 +1,4 @@
-﻿mod identitas;
+mod identitas;
 
 use base64::{engine::general_purpose::STANDARD, Engine};
 use identitas::{Identity, Rng, Settings};
@@ -238,8 +238,32 @@ fn runtime_info(app: tauri::AppHandle, state: tauri::State<'_, AppState>) -> ser
 
 // ------------------------------------------------------------------ bootstrap
 
+/// Tulis kegagalan startup ke berkas supaya tidak "mati diam-diam" saat
+/// pengguna cuma melihat tidak ada jendela.
+fn catat_error(app: &tauri::AppHandle, pesan: &str) {
+    eprintln!("{pesan}");
+    let path = identitas::data_dir(app).join("last-error.txt");
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    if let Ok(mut berkas) = fs::OpenOptions::new().create(true).append(true).open(&path) {
+        use std::io::Write;
+        let _ = writeln!(berkas, "[{stamp}] {pesan}");
+    }
+}
+
 pub fn run() {
     tauri::Builder::default()
+        // Klik ganda pada shortcut saat app sudah jalan: fokuskan jendela yang
+        // ada, jangan bikin instance kedua yang bisa bentrok folder profil.
+        .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.unminimize();
+                let _ = window.show();
+                let _ = window.set_focus();
+            }
+        }))
         .invoke_handler(tauri::generate_handler![
             set_always_on_top,
             save_screenshot,
@@ -263,7 +287,26 @@ pub fn run() {
                 identity: Mutex::new(identity.clone()),
                 settings: Mutex::new(settings.clone()),
             });
-            build_window(&handle, &identity, &settings)?;
+
+            // Kalau profil WebView2 tidak bisa dipakai (mis. masih dipegang
+            // proses lain), jangan mati diam-diam: catat sebabnya lalu coba
+            // sekali lagi dengan folder profil cadangan supaya app tetap tampil.
+            if let Err(err) = build_window(&handle, &identity, &settings) {
+                catat_error(&handle, &format!("gagal membuat window: {err}"));
+                let mut cadangan = identity.clone();
+                cadangan.id = format!("{}-fb", identity.id);
+                if let Err(err2) = build_window(&handle, &cadangan, &settings) {
+                    catat_error(&handle, &format!("gagal juga dengan profil cadangan: {err2}"));
+                    return Err(Box::<dyn std::error::Error>::from(err2));
+                }
+            }
+
+            // Pastikan jendela benar-benar tampil di depan, bukan cuma dibuat.
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.unminimize();
+                let _ = window.show();
+                let _ = window.set_focus();
+            }
             Ok(())
         })
         .run(tauri::generate_context!())
