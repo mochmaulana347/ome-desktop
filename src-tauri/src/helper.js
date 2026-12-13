@@ -1012,6 +1012,12 @@
         '<div class="oh-btns">' +
           '<button id="oh-ip">🔌 Cek IP Keluar</button>' +
         '</div>' +
+        '<div class="oh-title">Bahasa situs</div>' +
+        '<select id="oh-locale" class="oh-input">' +
+          '<option value="id-ID">Indonesia (id-ID)</option>' +
+          '<option value="en-US">English (en-US)</option>' +
+        '</select>' +
+        '<div class="oh-btns"><button id="oh-locale-apply">Terapkan &amp; Muat Ulang</button></div>' +
         '<div class="oh-title">Lapisan anti-deteksi</div>' +
         toggleRow('oh-c-webrtc', 'WebRTC anti-bocor IP (perlu restart)') +
         toggleRow('oh-c-canvas', 'Noise canvas (hash beda tiap identitas)') +
@@ -1213,6 +1219,23 @@
         })
         .catch(function () { toast('Gagal cek IP (offline)'); });
     };
+
+    var localeSel = $('oh-locale');
+    if (localeSel) {
+      localeSel.value = (OME && OME.identity && OME.identity.language) || 'id-ID';
+      $('oh-locale-apply').onclick = function () {
+        var lang = localeSel.value;
+        var patch = { language: lang, languages: [lang, lang.split('-')[0]] };
+        if (lang.indexOf('id') === 0) {
+          patch.timezone = 'Asia/Jakarta';
+          patch.tz_offset_min = -420;
+        }
+        bridge('identity_patch', { patch: patch }).then(function () {
+          toast('Bahasa diset: ' + lang + ' — memuat ulang');
+          setTimeout(function () { location.reload(); }, 600);
+        }).catch(function (e) { toast('Gagal: ' + e); });
+      };
+    }
 
     // ---- Kamera ----
     var modeSel = $('oh-vcam-mode');

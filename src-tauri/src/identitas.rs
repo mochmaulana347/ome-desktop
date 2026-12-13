@@ -106,27 +106,21 @@ const SCREENS: &[(u32, u32)] = &[
 ];
 
 // offset gaya JS: menit di belakang UTC (Jakarta +7 => -420).
+// Zona waktu Indonesia saja: locale asing membuat ome.tv tampil dalam bahasa
+// Malay/Thai/Inggris dan membingungkan pemakai.
 const TIMEZONES: &[(&str, i32)] = &[
     ("Asia/Jakarta", -420),
+    ("Asia/Pontianak", -420),
     ("Asia/Makassar", -480),
     ("Asia/Jayapura", -540),
-    ("Asia/Singapore", -480),
-    ("Asia/Kuala_Lumpur", -480),
-    ("Asia/Bangkok", -420),
-    ("Asia/Manila", -480),
-    ("Asia/Kolkata", -330),
-    ("Asia/Tokyo", -540),
-    ("Australia/Sydney", -660),
-    ("Europe/London", 0),
-    ("America/New_York", 300),
 ];
 
+// Bahasa: Indonesia (default) atau Indonesia+Inggris. Locale asing seperti
+// ms-MY membuat situs tampil bahasa Melayu — tidak diinginkan.
 const LANGUAGES: &[&[&str]] = &[
     &["id-ID", "id", "en-US", "en"],
-    &["en-US", "en"],
-    &["en-GB", "en"],
-    &["ms-MY", "ms", "en"],
-    &["fil-PH", "fil", "en"],
+    &["id-ID", "id"],
+    &["id-ID", "id", "en"],
 ];
 
 const CAM_LABELS: &[&str] = &[

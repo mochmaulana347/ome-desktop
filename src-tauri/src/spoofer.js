@@ -169,19 +169,41 @@
     }
     if (ID.do_not_track) patchNav('doNotTrack', ID.do_not_track);
 
-    // Plugin PDF palsu: WebView2 mentah punya daftar plugin kosong, Chrome
-    // desktop punya 5 entri. Ini pembeda paling gampang dideteksi.
+    // Plugin & mimeTypes palsu — WAJIB punya entri ber-indeks lengkap.
+    // Sebagian situs (termasuk ome.tv) melakukan navigator.mimeTypes[0].type
+    // atau navigator.plugins[0][0].type; kalau objeknya cuma {length:0},
+    // situs melempar TypeError "reading 'type'" lalu menampilkan halaman error.
+    var MIME_LIST = [
+      { type: 'application/pdf', suffixes: 'pdf', description: 'Portable Document Format' },
+      { type: 'text/pdf', suffixes: 'pdf', description: 'Portable Document Format' }
+    ];
     var pluginNames = ['PDF Viewer', 'Chrome PDF Viewer', 'Chromium PDF Viewer', 'Microsoft Edge PDF Viewer', 'WebKit built-in PDF'];
-    function makePlugin(name) {
-      return {
-        name: name,
+    var mimes = [];
+    for (var m0 = 0; m0 < MIME_LIST.length; m0++) {
+      mimes.push({
+        type: MIME_LIST[m0].type,
+        suffixes: MIME_LIST[m0].suffixes,
+        description: MIME_LIST[m0].description,
+        enabledPlugin: null
+      });
+    }
+    mimes.item = function (i) { return mimes[i] || null; };
+    mimes.namedItem = function (n) {
+      for (var k = 0; k < mimes.length; k++) if (mimes[k].type === n) return mimes[k];
+      return null;
+    };
+    var plugins = [];
+    for (var p0 = 0; p0 < pluginNames.length; p0++) {
+      var plugin = {
+        name: pluginNames[p0],
         filename: 'internal-pdf-viewer',
         description: 'Portable Document Format',
-        length: 2
+        length: mimes.length
       };
+      for (var p1 = 0; p1 < mimes.length; p1++) plugin[p1] = mimes[p1];
+      plugins.push(plugin);
     }
-    var plugins = [];
-    for (var i = 0; i < pluginNames.length; i++) plugins.push(makePlugin(pluginNames[i]));
+    for (var m1 = 0; m1 < mimes.length; m1++) mimes[m1].enabledPlugin = plugins[0];
     plugins.item = function (i) { return plugins[i] || null; };
     plugins.namedItem = function (n) {
       for (var j = 0; j < plugins.length; j++) if (plugins[j].name === n) return plugins[j];
@@ -189,7 +211,7 @@
     };
     plugins.refresh = function () {};
     patchNav('plugins', plugins);
-    patchNav('mimeTypes', { length: 0, item: function () { return null; }, namedItem: function () { return null; } });
+    patchNav('mimeTypes', mimes);
 
     // Client hints (navigator.userAgentData) — di WebView2 bisa kosong /
     // menunjuk Edge; disamakan dengan UA Chrome yang kita pasang.
