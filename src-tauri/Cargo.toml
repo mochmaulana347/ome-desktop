@@ -1,6 +1,6 @@
 [package]
 name = "ome-helper"
-version = "1.9.0"
+version = "2.0.0"
 description = "Ome Helper — wrapper desktop ringan untuk ome.tv dengan toolbar helper"
 edition = "2021"
 

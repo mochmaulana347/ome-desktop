@@ -2,6 +2,7 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::Mutex;
 use std::sync::Arc;
 use tauri::webview::NewWindowResponse;
 use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
@@ -13,12 +14,97 @@ const USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/
 const BROWSER_ARGS: &str = "--use-fake-ui-for-media-stream --autoplay-policy=no-user-gesture-required --disable-gpu-sandbox --disable-software-rasterizer=false";
 
 static POPUP_COUNTER: AtomicUsize = AtomicUsize::new(0);
+static WINDOW_COUNTER: AtomicUsize = AtomicUsize::new(0);
+static CURRENT_DATA_DIR: Mutex<Option<PathBuf>> = Mutex::new(None);
 
-fn data_dir(app: &tauri::AppHandle) -> PathBuf {
+fn base_data_dir(app: &tauri::AppHandle) -> PathBuf {
     app.path()
         .app_local_data_dir()
         .unwrap_or_else(|_| PathBuf::from("."))
-        .join("webview")
+}
+
+fn data_dir(app: &tauri::AppHandle) -> PathBuf {
+    if let Ok(guard) = CURRENT_DATA_DIR.lock() {
+        if let Some(dir) = guard.as_ref() {
+            return dir.clone();
+        }
+    }
+    // Profil aktif diingat di file penanda supaya hasil reset/tamu
+    // tetap dipakai setelah aplikasi ditutup-dibuka lagi.
+    let base = base_data_dir(app);
+    let dir = fs::read_to_string(base.join("current-profile.txt"))
+        .ok()
+        .map(|name| base.join(name.trim()))
+        .filter(|d| d.file_name().map(|n| n.to_string_lossy().starts_with("webview")).unwrap_or(false))
+        .unwrap_or_else(|| base.join("webview"));
+    if let Ok(mut guard) = CURRENT_DATA_DIR.lock() {
+        *guard = Some(dir.clone());
+    }
+    dir
+}
+
+fn create_main_window(
+    app: &tauri::AppHandle,
+    label: &str,
+    url: tauri::Url,
+    dir: PathBuf,
+) -> Result<tauri::WebviewWindow, tauri::Error> {
+    let app_handle = app.clone();
+    WebviewWindowBuilder::new(app, label, WebviewUrl::External(url))
+        .title("Ome Helper")
+        .inner_size(1280.0, 820.0)
+        .min_inner_size(900.0, 600.0)
+        .center()
+        .user_agent(USER_AGENT)
+        .data_directory(dir)
+        .on_new_window(move |u, f| create_popup(app_handle.clone(), u, f))
+        .initialization_script(include_str!("helper.js"))
+        .additional_browser_args(BROWSER_ARGS)
+        .build()
+}
+
+/// Reset ala incognito yang sebenarnya: profil WebView2 BARU total.
+/// clear_all_browsing_data saja tidak cukup di Tauri/WebView2 — sisa
+/// storage/service worker di folder profil lama membuat ban lokal
+/// tetap nempel, sedangkan incognito browser bersih karena profilnya
+/// memang baru. Jendela dibuat ulang dengan folder profil segar,
+/// folder lama dihapus, penanda profil diperbarui.
+fn fresh_session(window: tauri::WebviewWindow, guest: bool) -> Result<(), String> {
+    let app = window.app_handle().clone();
+    let base = base_data_dir(&app);
+    let old_dir = data_dir(&app);
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let name = format!("webview-fresh-{stamp}");
+    let new_dir = base.join(&name);
+    fs::create_dir_all(&new_dir).map_err(|e| format!("Gagal membuat profil baru: {e}"))?;
+    if let Ok(mut guard) = CURRENT_DATA_DIR.lock() {
+        *guard = Some(new_dir.clone());
+    }
+    let _ = fs::write(base.join("current-profile.txt"), &name);
+    let n = WINDOW_COUNTER.fetch_add(1, Ordering::SeqCst) + 1;
+    let label = format!("main-{n}");
+    let url: tauri::Url = if guest {
+        "https://ome.tv/?oh_guest=1".parse().expect("URL valid")
+    } else {
+        "https://ome.tv/".parse().expect("URL valid")
+    };
+    let new_window = create_main_window(&app, &label, url, new_dir)
+        .map_err(|e| format!("Gagal membuka jendela profil baru: {e}"))?;
+    let _ = new_window.set_focus();
+    let _ = window.close();
+    // Hapus profil lama setelah WebView2 melepas file-nya.
+    std::thread::spawn(move || {
+        for _ in 0..10 {
+            std::thread::sleep(std::time::Duration::from_secs(2));
+            if fs::remove_dir_all(&old_dir).is_ok() || !old_dir.exists() {
+                break;
+            }
+        }
+    });
+    Ok(())
 }
 
 /// Popup untuk window.open — terutama OAuth "Login with Google".
@@ -66,9 +152,13 @@ fn create_popup(
                     if let Some(popup) = app2.get_webview_window(&label2) {
                         let _ = popup.close();
                     }
-                    if let Some(main) = app2.get_webview_window("main") {
-                        let _ = main.set_focus();
-                        let _ = main.eval("location.reload()");
+                    // Label jendela utama berubah setelah reset profil
+                    // (main, main-1, ...): cari yang berawalan main.
+                    for (label, main) in app2.webview_windows() {
+                        if label.starts_with("main") {
+                            let _ = main.set_focus();
+                            let _ = main.eval("location.reload()");
+                        }
                     }
                 });
             }
@@ -79,8 +169,10 @@ fn create_popup(
         Ok(window) => {
             window.on_window_event(move |event| {
                 if let tauri::WindowEvent::Destroyed = event {
-                    if let Some(main) = app_close.get_webview_window("main") {
-                        let _ = main.set_focus();
+                    for (label, main) in app_close.webview_windows() {
+                        if label.starts_with("main") {
+                            let _ = main.set_focus();
+                        }
                     }
                 }
             });
@@ -105,34 +197,16 @@ fn minimize_window(window: tauri::WebviewWindow) -> Result<(), String> {
 
 #[tauri::command]
 fn reset_session(window: tauri::WebviewWindow) -> Result<(), String> {
-    // Bersihkan cookie/cache/data situs webview (seperti Clear browsing data
-    // di Chrome), lalu muat ulang aplikasi OmeTV dari keadaan bersih.
-    window
-        .clear_all_browsing_data()
-        .map_err(|e| format!("Gagal reset sesi: {e}"))?;
-    let url: tauri::Url = "https://ome.tv/".parse().expect("URL ome.tv valid");
-    window
-        .navigate(url)
-        .map_err(|e| format!("Gagal memuat ulang: {e}"))
+    fresh_session(window, false)
 }
 
 
 #[tauri::command]
 fn guest_session(window: tauri::WebviewWindow) -> Result<(), String> {
-    // Mode tamu: bersihkan seluruh data browsing webview (cookie sesi
-    // login Google/Facebook/VK, cache, storage) lalu muat OmeTV dari
-    // awal dengan penanda oh_guest=1. Helper di halaman akan memilih
-    // jalur tamu resmi bila OmeTV menyediakannya; tidak ada spoofing
-    // identitas/IP/fingerprint untuk mengakali login wall atau ban.
-    window
-        .clear_all_browsing_data()
-        .map_err(|e| format!("Gagal reset sesi tamu: {e}"))?;
-    let url: tauri::Url = "https://ome.tv/?oh_guest=1"
-        .parse()
-        .expect("URL ome.tv valid");
-    window
-        .navigate(url)
-        .map_err(|e| format!("Gagal memuat ulang: {e}"))
+    // Tamu = profil segar total lalu jalur tamu resmi bila tersedia.
+    // Tidak ada spoofing identitas/IP/fingerprint; ban akun/IP tetap
+    // berlaku, yang bersih hanya data lokal seperti incognito.
+    fresh_session(window, true)
 }
 
 #[tauri::command]
@@ -161,27 +235,19 @@ pub fn run() {
         .setup(|app| {
             let url: tauri::Url = "https://ome.tv/".parse().expect("URL ome.tv valid");
             let app_handle = app.handle().clone();
-            WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
-                .title("Ome Helper")
-                .inner_size(1280.0, 820.0)
-                .min_inner_size(900.0, 600.0)
-                .center()
-                // UA desktop Chrome Windows yang mutakhir. Tanpa ini WebView2
-                // mentah terdeteksi ome.tv sebagai perangkat mobile/bot dan
-                // disajikan landing page install aplikasi, bukan video chat.
-                // Terverifikasi: UA desktop -> 200 app, UA mobile -> 301 m.ome.tv.
-                .user_agent(USER_AGENT)
-                .data_directory(data_dir(&app_handle))
-                // window.open (popup login Google dll) -> jendela popup
-                // WebView2 terpisah dengan profil/cookie yang sama.
-                .on_new_window(move |u, f| create_popup(app_handle.clone(), u, f))
-                .initialization_script(include_str!("helper.js"))
-                // WebView2: izinkan prompt media tampil/diterima untuk kamera+mic.
-                // --use-fake-ui-for-media-stream hanya melewati dialog izin bawaan
-                // Chromium; perangkatnya tetap kamera/mikrofon asli, dan izin
-                // Windows (Settings > Privacy > Camera/Microphone) tetap berlaku.
-                .additional_browser_args(BROWSER_ARGS)
-                .build()?;
+            let dir = data_dir(&app_handle);
+            // Bersihkan profil segar lama yang bukan profil aktif.
+            let base = base_data_dir(&app_handle);
+            if let Ok(entries) = fs::read_dir(&base) {
+                for entry in entries.flatten() {
+                    let path = entry.path();
+                    let name = entry.file_name().to_string_lossy().into_owned();
+                    if name.starts_with("webview") && path != dir {
+                        let _ = fs::remove_dir_all(&path);
+                    }
+                }
+            }
+            create_main_window(&app_handle, "main", url, dir)?;
             Ok(())
         })
         .run(tauri::generate_context!())

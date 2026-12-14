@@ -1,4 +1,4 @@
-// Ome Helper v1.9 — injeksi visual saja.
+// Ome Helper v2.0 — injeksi visual saja.
 // Deteksi & moderasi OmeTV di sisi mereka TIDAK diubah dan tetap berjalan.
 //
 // Perbaikan v1.8 (semua helper mati di v1.7):
@@ -152,17 +152,13 @@
   if (!SAFE_BOOT && navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
     var origGUM = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
     navigator.mediaDevices.getUserMedia = function (constraints) {
-      try {
-        constraints = constraints || {};
-        if (constraints.audio) {
-          constraints.audio = (typeof constraints.audio === 'object') ? constraints.audio : {};
-          constraints.audio.noiseSuppression = true;
-          constraints.audio.echoCancellation = true;
-          constraints.audio.autoGainControl = true;
-        }
-      } catch (e) {}
+      constraints = constraints || {}; // jangan ubah constraint OmeTV
       return origGUM(constraints).then(function (stream) {
         if (!stream.getVideoTracks().length) return stream;
+        // DEFAULT AMAN: tanpa efek aktif, stream asli diteruskan apa
+        // adanya. Pipeline canvas selalu-aktif v1.8/1.9 diduga ikut
+        // bikin boot OmeTV putih di WebView2 user (mode aman bisa).
+        if (!state.blur && state.bright === 100 && state.zoom === 1) return stream;
         return processStream(stream).catch(function () { return stream; });
       });
     };
@@ -172,19 +168,20 @@
   var peerConns = [];
   if (!SAFE_BOOT && window.RTCPeerConnection) {
     var OrigPC = window.RTCPeerConnection;
-    var WrappedPC = function (cfg) {
-      var pc = new OrigPC(cfg);
-      peerConns.push(pc);
-      pc.addEventListener('connectionstatechange', function () {
-        if (pc.connectionState === 'connected' && state.hemat) applyHemat();
-        if (pc.connectionState === 'closed' || pc.connectionState === 'failed') {
-          peerConns = peerConns.filter(function (x) { return x !== pc; });
-        }
-      });
-      return pc;
+    // Subclass asli: instanceof/prototype/statik tetap utuh. Wrapper
+    // fungsi lama yang mengembalikan objek lain bisa mematahkan cek
+    // internal OmeTV dan ikut menyebabkan layar putih.
+    var WrappedPC = class extends OrigPC {
+      constructor(cfg) {
+        super(cfg);
+        peerConns.push(this);
+        this.addEventListener('connectionstatechange', () => {
+          if (this.connectionState === 'connected' && state.hemat) applyHemat();
+          if (this.connectionState === 'closed' || this.connectionState === 'failed')
+            peerConns = peerConns.filter((x) => x !== this);
+        });
+      }
     };
-    WrappedPC.prototype = OrigPC.prototype;
-    try { Object.setPrototypeOf(WrappedPC, OrigPC); } catch (e) {}
     window.RTCPeerConnection = WrappedPC;
     if (window.webkitRTCPeerConnection) window.webkitRTCPeerConnection = WrappedPC;
   }
@@ -287,7 +284,7 @@
     // menimpa inline style tiap frame sehingga sensor lama lepas terus.
     // Aturan ini menempel ke container remote apa pun video di dalamnya,
     // termasuk poster/preview gambar lawan.
-    var on = state.sensor && !state.revealed && !state.safeMode;
+    var on = state.sensor && !state.revealed;
     var st = document.getElementById('oh-sensor-css');
     if (on && !st) {
       st = document.createElement('style'); st.id = 'oh-sensor-css';
@@ -307,7 +304,7 @@
   }
   // Klik di area video lawan (termasuk overlay di atasnya) = tampilkan.
   document.addEventListener('click', function (e) {
-    if (!state.sensor || state.revealed || state.safeMode) return;
+    if (!state.sensor || state.revealed) return;
     var t = e.target;
     if (t.closest && t.closest('#ome-helper-bar')) return;
     if (t.closest && t.closest('[class*="remote-video"], .video-container__remote-video')) {
@@ -537,7 +534,6 @@
   var AFFIRM = ['yes', 'ya', "i'm here", 'im here', 'saya di sini', 'aku di sini', 'masih', 'continue', 'lanjut', 'ok', 'да', 'sí', 'oui'];
   var popupHandledAt = 0;
   function handleAreYouThere() {
-    if (state.safeMode) return;
     var els = document.querySelectorAll('div,section,aside');
     for (var i = 0; i < els.length; i++) {
       var el = els[i];
@@ -623,7 +619,7 @@
     'lewati', 'nanti saja', 'maybe later', 'not now'];
   var guestPressed = false, guestNoticeShown = false;
   function tryGuestEntry() {
-    if (!GUEST_BOOT || guestPressed || state.safeMode) return;
+    if (!GUEST_BOOT || guestPressed) return;
     var els = document.querySelectorAll('button,a,[role="button"],div,span');
     var best = null, bestArea = Infinity;
     for (var i = 0; i < els.length; i++) {
@@ -815,18 +811,38 @@
     return !!(app && (app.querySelector('video') || app.children.length > 0));
   }
   function appOnly() {
-    if (state.safeMode || !appReady()) return;
-    if (!document.getElementById('oh-app-only')) {
-      var st = document.createElement('style'); st.id = 'oh-app-only';
-      st.textContent = '#page-wrap,#qr-code-popup{display:none!important}' +
-        'body{padding-top:42px!important}';
+    // PENYEBAB PUTIH v1.9: #page-wrap disembunyikan hanya karena #app
+    // punya anak, padahal layar login/guest ada di dalamnya -> halaman
+    // kosong, mode aman (yang melewati ini) baru bisa. Sekarang
+    // #page-wrap TIDAK PERNAH disembunyikan; popup QR hanya saat chat
+    // benar-benar jalan (ada video + tombol Next/Stop).
+    if (state.safeMode) return;
+    var chatReady = !!document.querySelector('video') &&
+      !!(document.querySelector('.next-button,[class*="next-button"],[class*="stop-button"]'));
+    var st = document.getElementById('oh-app-only');
+    if (chatReady && !st) {
+      st = document.createElement('style'); st.id = 'oh-app-only';
+      st.textContent = '#qr-code-popup{display:none!important}body{padding-top:42px!important}';
       document.documentElement.appendChild(st);
-    }
+    } else if (!chatReady && st) st.remove();
   }
   function watchdog() {
     setTimeout(function () {
       var text = ((document.body && document.body.innerText) || '').trim();
-      if (appReady() || text.length > 400) return;
+      if (appReady() || text.length > 400) {
+        try { sessionStorage.removeItem('ohAutoSafe'); } catch (e) {}
+        return;
+      }
+      // Putih di boot pertama: pulih sendiri sekali ke mode aman-lite
+      // (hook mati, helper tetap jalan), tidak menunggu klik manual.
+      try {
+        if (!state.safeMode && !sessionStorage.getItem('ohAutoSafe')) {
+          sessionStorage.setItem('ohAutoSafe', '1');
+          localStorage.setItem('ohSafeBoot', '1');
+          location.href = 'https://ome.tv/';
+          return;
+        }
+      } catch (e) {}
       if (document.getElementById('oh-whitescreen')) return;
       var box = document.createElement('div');
       box.id = 'oh-whitescreen';
@@ -840,31 +856,28 @@
         location.href = 'https://ome.tv/';
       };
       document.getElementById('oh-ws-reload').onclick = function () { location.reload(); };
-    }, 12000);
+    }, 7000);
   }
 
   function boot() {
     if (!document.body) { setTimeout(boot, 100); return; }
     buildBar();
     watchdog();
-    if (state.safeMode) {
-      toast('Mode Aman sekali pakai aktif — muat ulang halaman untuk kembali normal penuh');
-    } else {
-      appOnly(); hideWarningOverlays(); handleAreYouThere(); applySensor(); tryGuestEntry();
-    }
+    if (state.safeMode) toast('Mode Aman: hook kamera/WebRTC mati, helper lain tetap jalan');
+    appOnly(); hideWarningOverlays(); handleAreYouThere(); applySensor(); tryGuestEntry();
     // Interval + observer SELALU jalan (dulu mati total di Mode Aman).
     var obsTimer = 0;
     var obs = new MutationObserver(function () {
       clearTimeout(obsTimer);
       obsTimer = setTimeout(function () {
         if (!document.getElementById('ome-helper-bar')) buildBar();
-        if (!state.safeMode) { hideWarningOverlays(); appOnly(); handleAreYouThere(); applySensor(); tryGuestEntry(); }
+        hideWarningOverlays(); appOnly(); handleAreYouThere(); applySensor(); tryGuestEntry();
       }, 400);
     });
     obs.observe(document.documentElement, { childList: true, subtree: true });
     setInterval(function () {
       updateStats(); applyVolume(); pollStats();
-      if (!state.safeMode) { applySensor(); appOnly(); handleAreYouThere(); tryGuestEntry(); }
+      applySensor(); appOnly(); handleAreYouThere(); tryGuestEntry();
       if (state.hemat && peerConns.length) applyHemat();
       if (state.remindMin && state.chatStartedAt && !state.reminded &&
           Date.now() - state.chatStartedAt >= state.remindMin * 60000) {
