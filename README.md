@@ -76,3 +76,8 @@ dari ome.tv (terverifikasi curl 2026-12-12).
 
 ## v1.5.0 — perbaikan layar hitam
 Penyebab: injeksi lama menyembunyikan landing dan memaksa layout `#app` sebelum aplikasi video chat OmeTV selesai ter-render (diisi JS dari cdn.ome.tv), ditambah latar gelap default, sehingga layar tampak hitam kosong. Sekarang injeksi menunggu `#app` berisi video/elemen, hanya menyembunyikan landing tanpa mengubah layout aplikasi, mode gelap paksa mati secara default, kamera tidak dibungkus canvas kecuali blur/zoom/terang aktif, dan ada tombol **🆘 Mode Aman** di toolbar untuk mematikan semua injeksi visual bila layar hitam.
+
+## v1.9.0 — mode tamu
+- Tombol **👤 Tamu** di toolbar: reset sesi bersih total (cookie login Google/Facebook/VK, cache, local/session storage, IndexedDB, service worker) lalu OmeTV dimuat ulang dari awal tanpa login.
+- Bila OmeTV menampilkan jalur tamu resmi (continue as guest/skip/lewati), helper menekannya otomatis. Bila OmeTV web tetap memaksa login sosial, helper memberi tahu apa adanya — tidak ada spoofing identitas/IP/fingerprint untuk mengakali login wall atau ban. Ban akun/IP tetap berlaku.
+- Reset Sesi kini juga membersihkan IndexedDB/service worker/cache, bukan cookie saja.

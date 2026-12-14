@@ -1,4 +1,4 @@
-// Ome Helper v1.8 — injeksi visual saja.
+// Ome Helper v1.9 — injeksi visual saja.
 // Deteksi & moderasi OmeTV di sisi mereka TIDAK diubah dan tetap berjalan.
 //
 // Perbaikan v1.8 (semua helper mati di v1.7):
@@ -24,6 +24,7 @@
 
   // Mode Aman sekali pakai: baca lalu HAPUS flag-nya. Reload berikutnya
   // otomatis normal lagi, tidak terjebak mati selamanya seperti v1.7.
+  var GUEST_BOOT = /[?&]oh_guest=1\b/.test(location.search);
   var SAFE_BOOT = false;
   try {
     SAFE_BOOT = localStorage.getItem('ohSafeBoot') === '1';
@@ -570,13 +571,98 @@
     }
   }
 
+
+  // ---------- Mode Tamu (guest) ----------
+  // Reset bersih lalu mulai dari halaman awal TANPA login Google.
+  // Bila OmeTV menampilkan jalur tamu resmi (continue as guest / skip /
+  // lewati), tombol itu yang ditekan otomatis. Bila OmeTV web tetap
+  // memaksa login sosial, helper TIDAK mengakali login wall/ban
+  // (tidak ada spoofing identitas/IP/fingerprint) — user diberi tahu
+  // apa adanya. Ban akun/IP tetap berlaku apa pun modenya.
+  function cleanLocalData() {
+    try { localStorage.clear(); } catch (e) {}
+    try { sessionStorage.clear(); } catch (e) {}
+    var jobs = [];
+    try {
+      if (window.caches && caches.keys) jobs.push(caches.keys().then(function (ks) {
+        return Promise.all(ks.map(function (k) { return caches.delete(k); }));
+      }).catch(function () {}));
+    } catch (e) {}
+    try {
+      if (navigator.serviceWorker && navigator.serviceWorker.getRegistrations)
+        jobs.push(navigator.serviceWorker.getRegistrations().then(function (rs) {
+          return Promise.all(rs.map(function (r) { return r.unregister(); }));
+        }).catch(function () {}));
+    } catch (e) {}
+    try {
+      if (window.indexedDB && indexedDB.databases)
+        jobs.push(indexedDB.databases().then(function (dbs) {
+          return Promise.all((dbs || []).map(function (db) {
+            return new Promise(function (res) {
+              if (!db || !db.name) return res();
+              var req = indexedDB.deleteDatabase(db.name);
+              req.onsuccess = req.onerror = req.onblocked = function () { res(); };
+              setTimeout(res, 1500);
+            });
+          }));
+        }).catch(function () {}));
+    } catch (e) {}
+    return Promise.all(jobs);
+  }
+  function startGuest() {
+    if (!confirm('Mulai sebagai tamu?\n\nSesi login (Google/Facebook/VK), cookie, cache, dan data situs OmeTV di aplikasi ini dihapus bersih, lalu OmeTV dimuat ulang dari awal tanpa login. Catatan lokal helper ikut terhapus.\n\nCatatan: kalau OmeTV tetap menampilkan login, berarti jalur tamu tidak disediakan di web saat ini. Ban akun/IP tidak hilang oleh reset ini.')) return;
+    toast('Reset bersih, mulai sebagai tamu…', 5000);
+    cleanLocalData().then(function () {
+      return invoke('guest_session');
+    }).catch(function () {
+      location.href = 'https://ome.tv/?oh_guest=1';
+    });
+  }
+  var GUEST_LABELS = ['continue as guest', 'as guest', 'guest', 'tamu',
+    'lanjut sebagai tamu', 'tanpa login', 'without login', 'skip',
+    'lewati', 'nanti saja', 'maybe later', 'not now'];
+  var guestPressed = false, guestNoticeShown = false;
+  function tryGuestEntry() {
+    if (!GUEST_BOOT || guestPressed || state.safeMode) return;
+    var els = document.querySelectorAll('button,a,[role="button"],div,span');
+    var best = null, bestArea = Infinity;
+    for (var i = 0; i < els.length; i++) {
+      var el = els[i];
+      if (el.closest && el.closest('#ome-helper-bar')) continue;
+      if (el.querySelector && el.querySelector('video')) continue;
+      var t = ((el.innerText || el.getAttribute('aria-label') || '') + '').trim().toLowerCase();
+      if (!t || t.length > 40) continue;
+      if (/google|facebook|vk/.test(t)) continue;
+      if (/log ?in|masuk|sign ?in/.test(t) &&
+          t.indexOf('tanpa login') < 0 && t.indexOf('without login') < 0) continue;
+      var hit = GUEST_LABELS.some(function (l) { return t === l || t.indexOf(l) >= 0; });
+      if (!hit || !visible(el)) continue;
+      var r = el.getBoundingClientRect(), area = r.width * r.height;
+      if (area < bestArea) { bestArea = area; best = el; }
+    }
+    if (best) {
+      guestPressed = true;
+      press(best);
+      toast('Mode tamu: jalur tamu resmi OmeTV dipilih, tanpa login', 6000);
+      return;
+    }
+    // Tidak ada tombol tamu: beri tahu sekali bila login wall terlihat.
+    if (!guestNoticeShown) {
+      var body = ((document.body && document.body.innerText) || '').toLowerCase();
+      if (/continue with (google|facebook|vk)|login with google|masuk dengan google/.test(body)) {
+        guestNoticeShown = true;
+        toast('Sesi sudah bersih, tapi OmeTV web saat ini tetap minta login — tidak ada tombol tamu resmi di halaman ini', 9000);
+      }
+    }
+  }
+
   // ---------- Toolbar ----------
-  function toast(msg) {
+  function toast(msg, ms) {
     var t = document.getElementById('ome-helper-toast');
     if (!t) return;
     t.textContent = msg; t.style.opacity = '1';
     clearTimeout(t._h);
-    t._h = setTimeout(function () { t.style.opacity = '0'; }, 2800);
+    t._h = setTimeout(function () { t.style.opacity = '0'; }, ms || 2800);
   }
   function markToggle(id, on) {
     var el = document.getElementById(id);
@@ -615,6 +701,7 @@
       '<button id="oh-hemat" title="Mode hemat: batasi bitrate/resolusi kirim">🐌 Hemat</button>' +
       '<span id="oh-net" title="Statistik koneksi WebRTC" style="color:#8be9c9;font-size:12px;white-space:nowrap">📶 —</span>' +
       '<button id="oh-transcript" title="Transkrip omongan jadi teks lokal (bila didukung)">📜 Transkrip</button>' +
+      '<button id="oh-guest" title="Mode tamu: reset sesi bersih, mulai tanpa login Google" style="background:#14532d!important">👤 Tamu</button>' +
       '<button id="oh-cache" title="Bersihkan cache saja, tetap login">🧹 Cache</button>' +
       '<button id="oh-reset" title="Reset sesi: hapus cookie/cache/data situs lalu muat ulang">♻️ Reset Sesi</button>' +
       '<button id="oh-safe" title="Mode aman sekali pakai: muat ulang tanpa hook bila layar hitam/putih">🆘 Mode Aman</button>' +
@@ -689,11 +776,11 @@
         }).then(done).catch(done);
       } else done();
     };
+    document.getElementById('oh-guest').onclick = startGuest;
     document.getElementById('oh-reset').onclick = function () {
       if (!confirm('Reset sesi? Cookie, cache, dan data situs OmeTV di aplikasi ini dihapus, lalu halaman dimuat ulang dari bersih.')) return;
       toast('Reset sesi berjalan…');
-      try { localStorage.clear(); sessionStorage.clear(); } catch (e) {}
-      invoke('reset_session').catch(function (e) {
+      cleanLocalData().then(function () { return invoke('reset_session'); }).catch(function (e) {
         toast('Reset lewat aplikasi gagal (' + e.message + '), memuat ulang biasa…');
         setTimeout(function () { location.href = 'https://ome.tv/'; }, 800);
       });
@@ -763,7 +850,7 @@
     if (state.safeMode) {
       toast('Mode Aman sekali pakai aktif — muat ulang halaman untuk kembali normal penuh');
     } else {
-      appOnly(); hideWarningOverlays(); handleAreYouThere(); applySensor();
+      appOnly(); hideWarningOverlays(); handleAreYouThere(); applySensor(); tryGuestEntry();
     }
     // Interval + observer SELALU jalan (dulu mati total di Mode Aman).
     var obsTimer = 0;
@@ -771,13 +858,13 @@
       clearTimeout(obsTimer);
       obsTimer = setTimeout(function () {
         if (!document.getElementById('ome-helper-bar')) buildBar();
-        if (!state.safeMode) { hideWarningOverlays(); appOnly(); handleAreYouThere(); applySensor(); }
+        if (!state.safeMode) { hideWarningOverlays(); appOnly(); handleAreYouThere(); applySensor(); tryGuestEntry(); }
       }, 400);
     });
     obs.observe(document.documentElement, { childList: true, subtree: true });
     setInterval(function () {
       updateStats(); applyVolume(); pollStats();
-      if (!state.safeMode) { applySensor(); appOnly(); handleAreYouThere(); }
+      if (!state.safeMode) { applySensor(); appOnly(); handleAreYouThere(); tryGuestEntry(); }
       if (state.hemat && peerConns.length) applyHemat();
       if (state.remindMin && state.chatStartedAt && !state.reminded &&
           Date.now() - state.chatStartedAt >= state.remindMin * 60000) {

@@ -116,6 +116,25 @@ fn reset_session(window: tauri::WebviewWindow) -> Result<(), String> {
         .map_err(|e| format!("Gagal memuat ulang: {e}"))
 }
 
+
+#[tauri::command]
+fn guest_session(window: tauri::WebviewWindow) -> Result<(), String> {
+    // Mode tamu: bersihkan seluruh data browsing webview (cookie sesi
+    // login Google/Facebook/VK, cache, storage) lalu muat OmeTV dari
+    // awal dengan penanda oh_guest=1. Helper di halaman akan memilih
+    // jalur tamu resmi bila OmeTV menyediakannya; tidak ada spoofing
+    // identitas/IP/fingerprint untuk mengakali login wall atau ban.
+    window
+        .clear_all_browsing_data()
+        .map_err(|e| format!("Gagal reset sesi tamu: {e}"))?;
+    let url: tauri::Url = "https://ome.tv/?oh_guest=1"
+        .parse()
+        .expect("URL ome.tv valid");
+    window
+        .navigate(url)
+        .map_err(|e| format!("Gagal memuat ulang: {e}"))
+}
+
 #[tauri::command]
 fn save_screenshot(data: String) -> Result<String, String> {
     let bytes = STANDARD
@@ -138,7 +157,7 @@ fn save_screenshot(data: String) -> Result<String, String> {
 
 pub fn run() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![set_always_on_top, save_screenshot, reset_session, minimize_window])
+        .invoke_handler(tauri::generate_handler![set_always_on_top, save_screenshot, reset_session, guest_session, minimize_window])
         .setup(|app| {
             let url: tauri::Url = "https://ome.tv/".parse().expect("URL ome.tv valid");
             let app_handle = app.handle().clone();
