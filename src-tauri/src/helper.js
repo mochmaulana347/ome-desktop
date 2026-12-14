@@ -2,8 +2,14 @@
 // Menyembunyikan overlay peringatan wajah/kamera dari tampilan.
 // Deteksi & moderasi OmeTV di sisi mereka TIDAK diubah dan tetap berjalan.
 (function () {
+  // Hanya frame utama ome.tv. Injeksi ke iframe (captcha/login/CDN) bisa
+  // membuat halaman putih karena hook RTC/getUserMedia ikut terpasang di sana.
+  if (window.top !== window) return;
+  if (!/(^|\.)ome\.tv$/.test(location.hostname)) return;
   if (window.__omeHelper) return;
   window.__omeHelper = true;
+  var SAFE_BOOT = false;
+  try { SAFE_BOOT = localStorage.getItem('ohSafeBoot') === '1'; } catch(e) {}
 
   var state = {
     nextCount: 0,
@@ -62,7 +68,7 @@
     camState.stream = out;
     return out;
   }
-  if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+  if (!SAFE_BOOT && navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
     var origGUM = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
     navigator.mediaDevices.getUserMedia = function (constraints) {
       // Peredam bising + echo cancellation mikrofon.
@@ -146,7 +152,7 @@
   // Tangkap RTCPeerConnection yang dibuat halaman supaya getStats bisa dibaca
   // dan bitrate/resolusi masuk dibatasi dari sisi klien sebisa mungkin.
   var peerConns = [];
-  if (window.RTCPeerConnection) {
+  if (!SAFE_BOOT && window.RTCPeerConnection) {
     var OrigPC = window.RTCPeerConnection;
     var WrappedPC = function (cfg) {
       var pc = new OrigPC(cfg);
@@ -506,11 +512,11 @@
       '#ome-helper-toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%);z-index:2147483647;' +
       'background:#17172a;color:#ffd166;padding:9px 16px;border-radius:12px;border:1px solid #7c3aed;' +
       'font:600 13px system-ui;opacity:0;transition:opacity .3s;pointer-events:none;max-width:90vw}';
-    document.documentElement.appendChild(style);
-    document.documentElement.appendChild(bar);
+    (document.body||document.documentElement).appendChild(style);
+    (document.body||document.documentElement).appendChild(bar);
     var toastEl = document.createElement('div');
     toastEl.id = 'ome-helper-toast';
-    document.documentElement.appendChild(toastEl);
+    (document.body||document.documentElement).appendChild(toastEl);
 
     document.getElementById('oh-next').onclick = clickNext;
     document.getElementById('oh-stop').onclick = clickStop;
@@ -634,12 +640,33 @@
     document.querySelectorAll('[data-ome-helper-hidden]').forEach(function(el){
       el.style.removeProperty('display'); el.removeAttribute('data-ome-helper-hidden');
     });
-    if (on) toast('Mode aman ON: semua injeksi visual mati, tampilan asli OmeTV');
+    try { localStorage.setItem('ohSafeBoot', on ? '1' : '0'); } catch(e) {}
+    if (on) { toast('Mode aman ON, memuat ulang bersih…'); setTimeout(function(){ location.href='https://ome.tv/'; },700); }
     else { appOnly(); toast('Mode aman OFF'); }
     markToggle('oh-safe', on);
   }
+  function watchdog() {
+    setTimeout(function () {
+      var app = document.getElementById('app');
+      var ready = app && (app.querySelector('video') || app.children.length > 0);
+      var text = ((document.body && document.body.innerText) || '').replace(/Ome Helper[\s\S]*?Mode Aman/,'').trim();
+      if (ready || text.length > 80) return;
+      var box = document.createElement('div');
+      box.id = 'oh-whitescreen';
+      box.style.cssText = 'position:fixed;inset:0;z-index:2147483646;background:#17172a;color:#fff;display:grid;place-items:center;font:16px system-ui;text-align:center;padding:24px';
+      box.innerHTML = '<div><h2>OmeTV belum tampil</h2><p>Halaman kosong/putih. Coba muat ulang bersih (Mode Aman) atau reset sesi.</p>' +
+        '<button id="oh-ws-safe" style="padding:12px 20px;border-radius:10px;border:0;background:#2dd4bf;font-weight:800;cursor:pointer">Muat Ulang Mode Aman</button> ' +
+        '<button id="oh-ws-reload" style="padding:12px 20px;border-radius:10px;border:0;background:#ffd166;font-weight:800;cursor:pointer">Muat Ulang Biasa</button></div>';
+      document.body.appendChild(box);
+      document.getElementById('oh-ws-safe').onclick = function(){ try{localStorage.setItem('ohSafeBoot','1');}catch(e){} location.href='https://ome.tv/'; };
+      document.getElementById('oh-ws-reload').onclick = function(){ location.reload(); };
+    }, 12000);
+  }
   function boot() {
+    if (!document.body) { setTimeout(boot, 100); return; }
     buildBar();
+    watchdog();
+    if (SAFE_BOOT) { state.safeMode = true; markToggle('oh-safe', true); toast('Mode Aman aktif — klik Mode Aman lagi untuk kembali normal'); return; }
     appOnly();
     hideWarningOverlays(document);
     var obsTimer = 0;

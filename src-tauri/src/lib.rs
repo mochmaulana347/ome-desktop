@@ -22,7 +22,7 @@ fn reset_session(window: tauri::WebviewWindow) -> Result<(), String> {
     window
         .clear_all_browsing_data()
         .map_err(|e| format!("Gagal reset sesi: {e}"))?;
-    let url: tauri::Url = "https://ome.tv/#app".parse().expect("URL ome.tv valid");
+    let url: tauri::Url = "https://ome.tv/".parse().expect("URL ome.tv valid");
     window
         .navigate(url)
         .map_err(|e| format!("Gagal memuat ulang: {e}"))
@@ -52,7 +52,7 @@ pub fn run() {
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![set_always_on_top, save_screenshot, reset_session, minimize_window])
         .setup(|app| {
-            let url: tauri::Url = "https://ome.tv/#app".parse().expect("URL ome.tv valid");
+            let url: tauri::Url = "https://ome.tv/".parse().expect("URL ome.tv valid");
             WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
                 .title("Ome Helper")
                 .inner_size(1280.0, 820.0)
@@ -62,14 +62,14 @@ pub fn run() {
                 // mentah terdeteksi ome.tv sebagai perangkat mobile/bot dan
                 // disajikan landing page install aplikasi, bukan video chat.
                 // Terverifikasi: UA desktop -> 200 app, UA mobile -> 301 m.ome.tv.
-                .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+                .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36")
                 .initialization_script(include_str!("helper.js"))
                 // WebView2: izinkan prompt media tampil/diterima untuk kamera+mic.
                 // --use-fake-ui-for-media-stream hanya melewati dialog izin bawaan
                 // Chromium; perangkatnya tetap kamera/mikrofon asli, dan izin
                 // Windows (Settings > Privacy > Camera/Microphone) tetap berlaku.
                 .additional_browser_args(
-                    "--use-fake-ui-for-media-stream --autoplay-policy=no-user-gesture-required",
+                    "--use-fake-ui-for-media-stream --autoplay-policy=no-user-gesture-required --disable-gpu-sandbox --disable-software-rasterizer=false",
                 )
                 .build()?;
             Ok(())
