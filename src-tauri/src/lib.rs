@@ -73,17 +73,17 @@ fn create_popup(
                 });
             }
             true
-        })
-        .on_window_event(move |event| {
-            if let tauri::WindowEvent::Destroyed = event {
-                if let Some(main) = app_close.get_webview_window("main") {
-                    let _ = main.set_focus();
-                }
-            }
         });
 
     match builder.build() {
         Ok(window) => {
+            window.on_window_event(move |event| {
+                if let tauri::WindowEvent::Destroyed = event {
+                    if let Some(main) = app_close.get_webview_window("main") {
+                        let _ = main.set_focus();
+                    }
+                }
+            });
             let _ = window.set_focus();
             NewWindowResponse::Create { window }
         }
