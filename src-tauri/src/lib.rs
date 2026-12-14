@@ -11,7 +11,11 @@ use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 // environment WebView2 dengan folder data yang sama menolak argumen berbeda,
 // dan cookie sesi hanya terbagi bila folder datanya sama.
 const USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36";
-const BROWSER_ARGS: &str = "--use-fake-ui-for-media-stream --autoplay-policy=no-user-gesture-required --disable-gpu-sandbox --disable-software-rasterizer=false";
+// --touch-events=disabled: WebView2 di laptop touchscreen melaporkan
+// maxTouchPoints>0 + ontouchstart, sinyal "mobile" buat banyak situs.
+// Ini aplikasi desktop mouse/keyboard: matikan touch di level mesin,
+// navigator.maxTouchPoints jadi 0 seperti Chrome desktop biasa.
+const BROWSER_ARGS: &str = "--use-fake-ui-for-media-stream --autoplay-policy=no-user-gesture-required --disable-gpu-sandbox --disable-software-rasterizer=false --touch-events=disabled --disable-touch-adjustment";
 
 static POPUP_COUNTER: AtomicUsize = AtomicUsize::new(0);
 static WINDOW_COUNTER: AtomicUsize = AtomicUsize::new(0);
@@ -53,7 +57,11 @@ fn create_main_window(
     WebviewWindowBuilder::new(app, label, WebviewUrl::External(url))
         .title("Ome Helper")
         .inner_size(1280.0, 820.0)
-        .min_inner_size(900.0, 600.0)
+        // Lebar minimum di atas breakpoint mobile/tablet OmeTV
+        // (<=1024/1040px): jendela tidak bisa menyusut sampai layout
+        // mobile kepakai. Maximized supaya viewport selebar layar.
+        .min_inner_size(1080.0, 680.0)
+        .maximized(true)
         .center()
         .user_agent(USER_AGENT)
         .data_directory(dir)

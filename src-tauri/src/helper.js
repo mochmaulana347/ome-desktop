@@ -1,4 +1,4 @@
-// Ome Helper v2.0 — injeksi visual saja.
+// Ome Helper v2.1 — injeksi visual saja.
 // Deteksi & moderasi OmeTV di sisi mereka TIDAK diubah dan tetap berjalan.
 //
 // Perbaikan v1.8 (semua helper mati di v1.7):
@@ -19,8 +19,102 @@
 (function () {
   if (window.top !== window) return;
   if (!/(^|\.)ome\.tv$/.test(location.hostname)) return;
+  // Terdampar di versi mobile -> balik ke desktop, sekali saja
+  // (penanda waktu mencegah loop redirect).
+  if (location.hostname === 'm.ome.tv') {
+    try {
+      var lastBounce = +sessionStorage.getItem('ohDesktopBounce') || 0;
+      if (Date.now() - lastBounce > 30000) {
+        sessionStorage.setItem('ohDesktopBounce', String(Date.now()));
+        location.replace('https://ome.tv/');
+        return;
+      }
+    } catch (e) {}
+  }
   if (window.__omeHelper) return;
   window.__omeHelper = true;
+
+  // ---------- Identitas desktop (dipasang paling awal) ----------
+  // Script ini jalan sebelum script halaman (initialization script
+  // WebView2), jadi deteksi perangkat OmeTV membaca sinyal desktop:
+  // UA Chrome Windows (diset juga di Rust), platform Win32,
+  // userAgentData mobile:false platform Windows, tanpa touch
+  // (maxTouchPoints 0, tidak ada ontouchstart), pointer fine + hover.
+  // Ini memang aplikasi desktop Windows; sinyalnya dibuat konsisten
+  // karena WebView2 mentah campur aduk (UA desktop tapi client hints
+  // Edge WebView + touch laptop) sehingga dianggap mobile.
+  var DESKTOP_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36';
+  function defNav(prop, value) {
+    try {
+      Object.defineProperty(navigator, prop, {
+        get: function () { return value; }, configurable: true
+      });
+    } catch (e) {}
+  }
+  defNav('userAgent', DESKTOP_UA);
+  defNav('appVersion', DESKTOP_UA.replace('Mozilla/', ''));
+  defNav('platform', 'Win32');
+  defNav('vendor', 'Google Inc.');
+  defNav('maxTouchPoints', 0);
+  defNav('msMaxTouchPoints', 0);
+  var UA_BRANDS = [
+    { brand: 'Chromium', version: '140' },
+    { brand: 'Google Chrome', version: '140' },
+    { brand: 'Not=A?Brand', version: '24' }
+  ];
+  defNav('userAgentData', {
+    brands: UA_BRANDS,
+    mobile: false,
+    platform: 'Windows',
+    getHighEntropyValues: function (hints) {
+      var all = {
+        architecture: 'x86', bitness: '64', brands: UA_BRANDS,
+        fullVersionList: UA_BRANDS.map(function (b) {
+          return { brand: b.brand, version: b.version + '.0.0.0' };
+        }),
+        mobile: false, model: '', platform: 'Windows',
+        platformVersion: '10.0.0', uaFullVersion: '140.0.0.0',
+        wow64: false
+      };
+      var out = { brands: all.brands, mobile: false, platform: 'Windows' };
+      (hints || []).forEach(function (h) { if (h in all) out[h] = all[h]; });
+      return Promise.resolve(out);
+    },
+    toJSON: function () {
+      return { brands: UA_BRANDS, mobile: false, platform: 'Windows' };
+    }
+  });
+  try { delete window.ontouchstart; } catch (e) {}
+  try { delete window.ontouchend; } catch (e) {}
+  try { delete window.ontouchmove; } catch (e) {}
+  // Media query pointer/hover: desktop mouse, bukan layar sentuh.
+  if (window.matchMedia) {
+    var origMatchMedia = window.matchMedia.bind(window);
+    window.matchMedia = function (query) {
+      var q = String(query).toLowerCase().replace(/\s+/g, '');
+      if (q.indexOf('(pointer:fine)') >= 0 || q.indexOf('(any-pointer:fine)') >= 0 ||
+          q.indexOf('(hover:hover)') >= 0 || q.indexOf('(any-hover:hover)') >= 0)
+        return origMatchMedia('(min-width: 1px)');
+      if (q.indexOf('(pointer:coarse)') >= 0 || q.indexOf('(any-pointer:coarse)') >= 0 ||
+          q.indexOf('(hover:none)') >= 0 || q.indexOf('(any-hover:none)') >= 0 ||
+          q.indexOf('(pointer:none)') >= 0)
+        return origMatchMedia('(max-width: 1px)');
+      return origMatchMedia(query);
+    };
+  }
+  // Meta viewport jangan mengunci lebar mobile / zoom.
+  function fixViewportMeta() {
+    try {
+      var meta = document.querySelector('meta[name="viewport"]');
+      if (!meta) {
+        meta = document.createElement('meta');
+        meta.name = 'viewport';
+        (document.head || document.documentElement).appendChild(meta);
+      }
+      var want = 'width=device-width, initial-scale=1';
+      if (meta.getAttribute('content') !== want) meta.setAttribute('content', want);
+    } catch (e) {}
+  }
 
   // Mode Aman sekali pakai: baca lalu HAPUS flag-nya. Reload berikutnya
   // otomatis normal lagi, tidak terjebak mati selamanya seperti v1.7.
@@ -672,6 +766,8 @@
   function updateStats() {
     var el = document.getElementById('oh-stats');
     if (el) el.textContent = '⏱ ' + fmtTime(Date.now() - state.startedAt) + ' · Next ' + state.nextCount + 'x';
+    var desk = document.getElementById('oh-desktop');
+    if (desk) desk.textContent = '🖥 Desktop ' + innerWidth + '×' + innerHeight;
   }
   function buildBar() {
     if (document.getElementById('ome-helper-bar')) return;
@@ -696,6 +792,7 @@
       '<button id="oh-panic" title="Panik: stop + minimize (P)" style="background:#7f1d1d!important">🚨 Panik</button>' +
       '<button id="oh-hemat" title="Mode hemat: batasi bitrate/resolusi kirim">🐌 Hemat</button>' +
       '<span id="oh-net" title="Statistik koneksi WebRTC" style="color:#8be9c9;font-size:12px;white-space:nowrap">📶 —</span>' +
+      '<span id="oh-desktop" title="Mode desktop + ukuran viewport" style="color:#8be9c9;font-size:12px;white-space:nowrap">🖥 Desktop</span>' +
       '<button id="oh-transcript" title="Transkrip omongan jadi teks lokal (bila didukung)">📜 Transkrip</button>' +
       '<button id="oh-guest" title="Mode tamu: reset sesi bersih, mulai tanpa login Google" style="background:#14532d!important">👤 Tamu</button>' +
       '<button id="oh-cache" title="Bersihkan cache saja, tetap login">🧹 Cache</button>' +
@@ -817,12 +914,16 @@
     // #page-wrap TIDAK PERNAH disembunyikan; popup QR hanya saat chat
     // benar-benar jalan (ada video + tombol Next/Stop).
     if (state.safeMode) return;
-    var chatReady = !!document.querySelector('video') &&
+    var chatReady = !!document.querySelector('#app video') &&
       !!(document.querySelector('.next-button,[class*="next-button"],[class*="stop-button"]'));
     var st = document.getElementById('oh-app-only');
     if (chatReady && !st) {
       st = document.createElement('style'); st.id = 'oh-app-only';
-      st.textContent = '#qr-code-popup{display:none!important}body{padding-top:42px!important}';
+      // Chat sudah jalan di #app: landing promosi mobile (#page-wrap)
+      // + popup QR download aplikasi disembunyikan. Sebelum chat
+      // jalan keduanya TIDAK disentuh (layar login/start di sana,
+      // menyembunyikannya = putih seperti v1.9).
+      st.textContent = '#qr-code-popup{display:none!important}#page-wrap{display:none!important}body{padding-top:42px!important}';
       document.documentElement.appendChild(st);
     } else if (!chatReady && st) st.remove();
   }
@@ -864,6 +965,7 @@
     buildBar();
     watchdog();
     if (state.safeMode) toast('Mode Aman: hook kamera/WebRTC mati, helper lain tetap jalan');
+    fixViewportMeta();
     appOnly(); hideWarningOverlays(); handleAreYouThere(); applySensor(); tryGuestEntry();
     // Interval + observer SELALU jalan (dulu mati total di Mode Aman).
     var obsTimer = 0;
@@ -876,7 +978,7 @@
     });
     obs.observe(document.documentElement, { childList: true, subtree: true });
     setInterval(function () {
-      updateStats(); applyVolume(); pollStats();
+      updateStats(); applyVolume(); pollStats(); fixViewportMeta();
       applySensor(); appOnly(); handleAreYouThere(); tryGuestEntry();
       if (state.hemat && peerConns.length) applyHemat();
       if (state.remindMin && state.chatStartedAt && !state.reminded &&
