@@ -1,7 +1,95 @@
 use base64::{engine::general_purpose::STANDARD, Engine};
 use std::fs;
 use std::path::PathBuf;
-use tauri::{WebviewUrl, WebviewWindowBuilder};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::Arc;
+use tauri::webview::NewWindowResponse;
+use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
+
+// UA + argumen WebView2 WAJIB sama persis di jendela utama dan popup login:
+// environment WebView2 dengan folder data yang sama menolak argumen berbeda,
+// dan cookie sesi hanya terbagi bila folder datanya sama.
+const USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36";
+const BROWSER_ARGS: &str = "--use-fake-ui-for-media-stream --autoplay-policy=no-user-gesture-required --disable-gpu-sandbox --disable-software-rasterizer=false";
+
+static POPUP_COUNTER: AtomicUsize = AtomicUsize::new(0);
+
+fn data_dir(app: &tauri::AppHandle) -> PathBuf {
+    app.path()
+        .app_local_data_dir()
+        .unwrap_or_else(|_| PathBuf::from("."))
+        .join("webview")
+}
+
+/// Popup untuk window.open — terutama OAuth "Login with Google".
+/// Tanpa handler ini klik login tidak menghasilkan jendela apa pun di WebView2.
+fn create_popup(
+    app: tauri::AppHandle,
+    url: tauri::Url,
+    features: tauri::webview::NewWindowFeatures,
+) -> NewWindowResponse<tauri::Wry> {
+    let n = POPUP_COUNTER.fetch_add(1, Ordering::SeqCst) + 1;
+    let label = format!("login-popup-{n}");
+    let visited_google = Arc::new(AtomicBool::new(false));
+    let app_nav = app.clone();
+    let label_nav = label.clone();
+    let app_nested = app.clone();
+    let app_close = app.clone();
+
+    let builder = WebviewWindowBuilder::new(&app, &label, WebviewUrl::External(url))
+        .title("Login — Ome Helper")
+        .window_features(features)
+        .min_inner_size(420.0, 560.0)
+        .user_agent(USER_AGENT)
+        .data_directory(data_dir(&app))
+        .additional_browser_args(BROWSER_ARGS)
+        // Popup dari dalam popup (mis. pilihan akun Google) ditangani sama.
+        .on_new_window(move |u, f| create_popup(app_nested.clone(), u, f))
+        .on_document_title_changed(|window, title| {
+            let _ = window.set_title(&title);
+        })
+        .on_navigation(move |url| {
+            let host = url.host_str().unwrap_or("");
+            if host == "accounts.google.com" || host.ends_with(".google.com") {
+                visited_google.store(true, Ordering::SeqCst);
+            } else if visited_google.load(Ordering::SeqCst)
+                && (host == "ome.tv" || host.ends_with(".ome.tv"))
+            {
+                // Callback OAuth kembali ke ome.tv: beri waktu halaman
+                // callback memasang cookie / postMessage ke opener, lalu
+                // tutup popup dan muat ulang jendela utama agar status
+                // login langsung terbaca.
+                let app2 = app_nav.clone();
+                let label2 = label_nav.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_millis(1200));
+                    if let Some(popup) = app2.get_webview_window(&label2) {
+                        let _ = popup.close();
+                    }
+                    if let Some(main) = app2.get_webview_window("main") {
+                        let _ = main.set_focus();
+                        let _ = main.eval("location.reload()");
+                    }
+                });
+            }
+            true
+        })
+        .on_window_event(move |event| {
+            if let tauri::WindowEvent::Destroyed = event {
+                if let Some(main) = app_close.get_webview_window("main") {
+                    let _ = main.set_focus();
+                }
+            }
+        });
+
+    match builder.build() {
+        Ok(window) => {
+            let _ = window.set_focus();
+            NewWindowResponse::Create { window }
+        }
+        Err(_) => NewWindowResponse::Deny,
+    }
+}
 
 #[tauri::command]
 fn set_always_on_top(window: tauri::WebviewWindow, on: bool) -> Result<(), String> {
@@ -53,6 +141,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![set_always_on_top, save_screenshot, reset_session, minimize_window])
         .setup(|app| {
             let url: tauri::Url = "https://ome.tv/".parse().expect("URL ome.tv valid");
+            let app_handle = app.handle().clone();
             WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
                 .title("Ome Helper")
                 .inner_size(1280.0, 820.0)
@@ -62,15 +151,17 @@ pub fn run() {
                 // mentah terdeteksi ome.tv sebagai perangkat mobile/bot dan
                 // disajikan landing page install aplikasi, bukan video chat.
                 // Terverifikasi: UA desktop -> 200 app, UA mobile -> 301 m.ome.tv.
-                .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36")
+                .user_agent(USER_AGENT)
+                .data_directory(data_dir(&app_handle))
+                // window.open (popup login Google dll) -> jendela popup
+                // WebView2 terpisah dengan profil/cookie yang sama.
+                .on_new_window(move |u, f| create_popup(app_handle.clone(), u, f))
                 .initialization_script(include_str!("helper.js"))
                 // WebView2: izinkan prompt media tampil/diterima untuk kamera+mic.
                 // --use-fake-ui-for-media-stream hanya melewati dialog izin bawaan
                 // Chromium; perangkatnya tetap kamera/mikrofon asli, dan izin
                 // Windows (Settings > Privacy > Camera/Microphone) tetap berlaku.
-                .additional_browser_args(
-                    "--use-fake-ui-for-media-stream --autoplay-policy=no-user-gesture-required --disable-gpu-sandbox --disable-software-rasterizer=false",
-                )
+                .additional_browser_args(BROWSER_ARGS)
                 .build()?;
             Ok(())
         })
